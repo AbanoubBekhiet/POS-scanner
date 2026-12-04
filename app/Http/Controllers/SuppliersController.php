@@ -41,12 +41,13 @@ class SuppliersController extends Controller
             'total_purchased'       => number_format($s->received_orders_sum_total_price ?? 0, 2),
         ]);
 
-        $products = Product::select('id', 'name', 'stock', 'price', 'cost_price', 'unit')
+        $products = Product::select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
             ->orderBy('name')
             ->get()
             ->map(fn($p) => [
                 'id'         => $p->id,
                 'name'       => $p->name,
+                'barcode'    => $p->barcode,
                 'stock'      => $p->stock,
                 'unit'       => $p->unit ?? '',
                 'price'      => floatval($p->price),
@@ -231,12 +232,13 @@ class SuppliersController extends Controller
             'balance'      => floatval($s->balance ?? 0),
         ]);
 
-        $products = Product::select('id', 'name', 'stock', 'price', 'cost_price', 'unit')
+        $products = Product::select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
             ->orderBy('name')
             ->get()
             ->map(fn($p) => [
                 'id'         => $p->id,
                 'name'       => $p->name,
+                'barcode'    => $p->barcode,
                 'stock'      => $p->stock,
                 'unit'       => $p->unit ?? '',
                 'price'      => floatval($p->price),

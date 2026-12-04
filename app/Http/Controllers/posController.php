@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Category;
 use App\Models\Order;
+use App\Models\Setting;
 use App\Models\CustomerTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,7 +32,12 @@ class posController extends Controller
         $productQuery = Product::with(['category', 'media']);
 
         if ($request->filled('query')) {
-            $productQuery->where('name', 'like', '%' . $request->input('query') . '%');
+            $q = trim((string) $request->input('query'));
+            $normalizedQ = Product::normalizeBarcode($q) ?? $q;
+            $productQuery->where(function ($sub) use ($q, $normalizedQ) {
+                $sub->where('name', 'like', '%' . $q . '%')
+                    ->orWhere('barcode', 'like', '%' . $normalizedQ . '%');
+            });
         }
 
         if ($request->filled('category_id')) {
@@ -40,50 +46,10 @@ class posController extends Controller
 
         $products = $productQuery->cursorPaginate(20)->withQueryString();
 
-        // جلب آخر مورد لكل منتج
-        try {
-            if (env('NATIVEPHP_RUNNING')) {
-                $posDbConn = DB::connection('nativephp');
-            } else {
-                $nativePath = base_path('database/nativephp.sqlite');
-                if (file_exists($nativePath)) {
-                    config(['database.connections.nativephp_fallback' => [
-                        'driver'   => 'sqlite',
-                        'database' => $nativePath,
-                        'prefix'   => '',
-                    ]]);
-                    $posDbConn = DB::connection('nativephp_fallback');
-                } else {
-                    $posDbConn = DB::connection();
-                }
-            }
-            $posSupplierMap = $posDbConn->table('received_order_items as roi')
-                ->join('received_orders as ro', 'ro.id', '=', 'roi.received_order_id')
-                ->join('suppliers as s', 's.id', '=', 'ro.supplier_id')
-                ->select('roi.product_id', 's.name as supplier_name')
-                ->orderByDesc('ro.created_at')
-                ->get()
-                ->unique('product_id')
-                ->pluck('supplier_name', 'product_id');
-        } catch (\Exception $e) {
-            $posSupplierMap = collect();
-        }
+        $posSupplierMap = $this->getLatestSupplierMap();
 
         $products->getCollection()->transform(function ($product) use ($posSupplierMap) {
-            $media = $product->getFirstMedia('products');
-            $imageUrl = $media ? route('app-storage.show', ['id' => $media->id, 'filename' => $media->file_name]) : null;
-            return [
-                'id'                       => $product->id,
-                'name'                     => $product->name,
-                'price'                    => floatval($product->price),
-                'cost_price'               => floatval($product->cost_price),
-                'stock'                    => floatval($product->stock),
-                'unit'                     => $product->unit,
-                'number_of_items_in_unit'  => intval($product->number_of_items_in_unit),
-                'category_name'            => optional($product->category)->name ?? 'بدون قسم',
-                'image_url'                => $imageUrl,
-                'supplier_name'            => $posSupplierMap->get($product->id) ?? null,
-            ];
+            return $this->formatPosProduct($product, $posSupplierMap->get($product->id) ?? null);
         });
 
         // Support pending_page for infinite scroll partial reloads
@@ -100,6 +66,7 @@ class posController extends Controller
                 return [
                     'id'          => $item->product_id,
                     'name'        => optional($item->product)->name,
+                    'barcode'     => optional($item->product)->barcode,
                     'price'       => floatval($item->price),
                     'cost_price'  => floatval(optional($item->product)->cost_price),
                     'quantity'    => floatval($item->quantity),
@@ -112,6 +79,11 @@ class posController extends Controller
         $activeCustomer = session('pos_active_customer_id') 
             ? User::find(session('pos_active_customer_id')) 
             : null;
+
+        $savedDefaultId    = Setting::get('default_customer_id');
+        $defaultCustomerId = ($savedDefaultId !== null && $savedDefaultId !== '' && $customers->contains('id', (int) $savedDefaultId))
+            ? (int) $savedDefaultId
+            : ($customers->firstWhere('name', 'بيع يومي')['id'] ?? $customers->first()['id'] ?? null);
 
         $editOrder = null;
         if (session()->has('pos_edit_order_id')) {
@@ -173,9 +145,10 @@ class posController extends Controller
             'products'        => $products,
             'categories'      => $categories,
             'pendingCarts'    => $pendingCarts,
-            'activeCart'      => $formattedActiveCart,
-            'activeCustomer'  => $activeCustomer,
-            'edit_order'      => $editOrder,
+            'activeCart'        => $formattedActiveCart,
+            'activeCustomer'    => $activeCustomer,
+            'defaultCustomerId' => $defaultCustomerId,
+            'edit_order'        => $editOrder,
             'completed_order' => $completedOrder,
             'recentOrders'   => Order::with('user:id,name')
                 ->latest()
@@ -190,6 +163,126 @@ class posController extends Controller
                     'has_returns'  => !empty($o->return_status),
                 ]),
         ]);
+    }
+
+    /**
+     * Find a single product by exact barcode (with AIM-prefix and UPC/EAN leading-zero fallbacks)
+     * for instant POS barcode scanner add-to-cart.
+     */
+    public function findByBarcode(Request $request)
+    {
+        $code = Product::normalizeBarcode($request->input('code'));
+        $fallbackCode = Product::normalizeBarcode($request->input('fallback_code'));
+
+        if ($code === null && $fallbackCode === null) {
+            return response()->json([
+                'found'   => false,
+                'message' => 'يرجى مسح أو إدخال الباركود',
+            ], 422);
+        }
+
+        $candidates = [];
+        foreach ([$code, $fallbackCode] as $raw) {
+            if ($raw === null) {
+                continue;
+            }
+            $candidates[] = $raw;
+
+            // Strip AIM symbology identifier prefix if scanner outputs one (e.g. ]E0, ]C1, ]Q1)
+            $strippedAim = preg_replace('/^\][A-Za-z][0-9]/', '', $raw);
+            if ($strippedAim && $strippedAim !== $raw) {
+                $candidates[] = $strippedAim;
+            }
+
+            // Handle UPC-A (12 digits) <-> EAN-13 (leading zero) scanner conversions
+            $base = $strippedAim ?: $raw;
+            if (preg_match('/^\d{12}$/', $base)) {
+                $candidates[] = '0' . $base;
+            } elseif (preg_match('/^0\d{12}$/', $base)) {
+                $candidates[] = substr($base, 1);
+            }
+        }
+
+        $candidates = array_values(array_unique(array_filter($candidates)));
+
+        $product = null;
+        foreach ($candidates as $candidate) {
+            $product = Product::with(['category', 'media'])->where('barcode', $candidate)->first();
+            if ($product) {
+                break;
+            }
+        }
+
+        if (!$product) {
+            return response()->json([
+                'found'   => false,
+                'message' => 'لا يوجد منتج بهذا الباركود',
+            ], 404);
+        }
+
+        $supplierName = $this->getLatestSupplierMap($product->id)->get($product->id);
+
+        return response()->json([
+            'found'   => true,
+            'product' => $this->formatPosProduct($product, $supplierName),
+        ]);
+    }
+
+    private function formatPosProduct(Product $product, ?string $supplierName = null): array
+    {
+        $media = $product->getFirstMedia('products');
+        $imageUrl = $media ? route('app-storage.show', ['id' => $media->id, 'filename' => $media->file_name]) : null;
+
+        return [
+            'id'                      => $product->id,
+            'name'                    => $product->name,
+            'barcode'                 => $product->barcode,
+            'price'                   => floatval($product->price),
+            'cost_price'              => floatval($product->cost_price),
+            'stock'                   => floatval($product->stock),
+            'unit'                    => $product->unit,
+            'number_of_items_in_unit' => intval($product->number_of_items_in_unit),
+            'category_name'           => optional($product->category)->name ?? 'بدون قسم',
+            'image_url'               => $imageUrl,
+            'supplier_name'           => $supplierName,
+        ];
+    }
+
+    private function getLatestSupplierMap(?int $productId = null)
+    {
+        try {
+            if (env('NATIVEPHP_RUNNING')) {
+                $posDbConn = DB::connection('nativephp');
+            } else {
+                $nativePath = base_path('database/nativephp.sqlite');
+                if (file_exists($nativePath)) {
+                    config(['database.connections.nativephp_fallback' => [
+                        'driver'   => 'sqlite',
+                        'database' => $nativePath,
+                        'prefix'   => '',
+                    ]]);
+                    $posDbConn = DB::connection('nativephp_fallback');
+                } else {
+                    $posDbConn = DB::connection();
+                }
+            }
+
+            $query = $posDbConn->table('received_order_items as roi')
+                ->join('received_orders as ro', 'ro.id', '=', 'roi.received_order_id')
+                ->join('suppliers as s', 's.id', '=', 'ro.supplier_id')
+                ->select('roi.product_id', 's.name as supplier_name')
+                ->orderByDesc('ro.created_at');
+
+            if ($productId !== null) {
+                $query->where('roi.product_id', $productId);
+            }
+
+            return $query->get()
+                ->unique('product_id')
+                ->pluck('supplier_name', 'product_id');
+        } catch (\Exception $e) {
+            return collect();
+        }
     }
 
     /**
@@ -347,6 +440,7 @@ class posController extends Controller
                 $formattedItems[] = [
                     'id'          => $item->product->id,
                     'name'        => $item->product->name,
+                    'barcode'     => $item->product->barcode,
                     'price'       => floatval($item->price),
                     'cost_price'  => floatval($item->product->cost_price),
                     'quantity'    => floatval($item->quantity),
@@ -606,10 +700,22 @@ class posController extends Controller
     public function printReceipt(Request $request)
     {
         $request->validate([
-            'html' => 'required|string',
+            'html'       => 'required|string',
+            'type'       => 'nullable|in:receipt,barcode',
+            'paper_size' => 'nullable|string|max:30',
+            'copies'     => 'nullable|integer|min:1|max:200',
         ]);
 
+        $printType = $request->input('type', 'receipt');
+        $settingKey = $printType === 'barcode' ? 'default_barcode_printer' : 'default_receipt_printer';
+        $selectedPrinter = trim((string) Setting::get($settingKey, ''));
         $html = $request->html;
+        $printSettings = $this->resolveElectronPrintSettings(
+            $printType,
+            $request->input('paper_size'),
+            (int) $request->input('copies', 1),
+            $html
+        );
 
         // Convert all local images (storage and settings-logo) to base64
         // CRITICAL: Any unresolved http://127.0.0.1 image URL will deadlock the single-threaded
@@ -669,12 +775,8 @@ class posController extends Controller
                 ->withHeaders(['X-NativePHP-Secret' => $secret])
                 ->post(rtrim($apiUrl, '/') . '/system/print', [
                     'html' => rawurlencode($html),
-                    'printer' => '',
-                    'settings' => [
-                        'silent' => true,
-                        'printBackground' => true,
-                        'pageSize' => 'A5',
-                    ],
+                    'printer' => $selectedPrinter,
+                    'settings' => $printSettings,
                 ]);
 
             if ($response->successful()) {
@@ -684,10 +786,19 @@ class posController extends Controller
                 ]);
             }
 
-            // Check if error is specifically because no printer is connected
+            // Check if error is specifically because printer is missing or no printer is connected
             $data = $response->json();
             $code = $data['code'] ?? '';
             $error = $data['error'] ?? '';
+
+            if ($code === 'PRINTER_NOT_FOUND' && $selectedPrinter !== '') {
+                $typeLabel = $printType === 'barcode' ? 'طابعة الباركود' : 'طابعة الفواتير';
+                return response()->json([
+                    'success' => false,
+                    'no_printer' => true,
+                    'message' => "{$typeLabel} المحددة ({$selectedPrinter}) غير متصلة بالجهاز حالياً",
+                ]);
+            }
 
             if ($response->status() === 503 || $code === 'NO_PRINTERS' || str_contains(strtolower($error), 'no printer')) {
                 return response()->json([
@@ -948,8 +1059,13 @@ class posController extends Controller
     {
         $customerId = session('pos_active_customer_id');
         if (!$customerId) {
-            $defaultCustomer = User::where('name', 'بيع يومي')->first();
-            $customerId = $defaultCustomer?->id ?: 1;
+            $configuredDefaultId = Setting::get('default_customer_id');
+            if ($configuredDefaultId && User::where('id', $configuredDefaultId)->where('role', 'customer')->exists()) {
+                $customerId = (int) $configuredDefaultId;
+            } else {
+                $defaultCustomer = User::where('name', 'بيع يومي')->first();
+                $customerId = $defaultCustomer?->id ?: 1;
+            }
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -1263,6 +1379,75 @@ class posController extends Controller
         
         session()->flash('success', 'تم إلغاء التعديل والعودة للوضع الطبيعي');
         return redirect()->route('pos');
+    }
+
+    /**
+     * Build Electron webContents.print settings based on document type and Setting paper size.
+     *
+     * @return array<string, mixed>
+     */
+    private function resolveElectronPrintSettings(string $printType, ?string $overrideSize = null, int $copies = 1, string $html = ''): array
+    {
+        $base = [
+            'silent'          => true,
+            'printBackground' => true,
+        ];
+
+        $extractCssHeightMm = function (int $fallbackMm) use ($html): int {
+            if ($html !== '' && preg_match('/@page\s*\{[^}]*size:\s*80mm\s+(\d+(?:\.\d+)?)mm/i', $html, $matches)) {
+                return max(42, min(1500, (int) ceil((float) $matches[1])));
+            }
+            return $fallbackMm;
+        };
+
+        if ($printType === 'barcode') {
+            $paperSize = Setting::normalizeBarcodePaperSize($overrideSize ?: Setting::get('barcode_paper_size', '80mm'));
+
+            if ($paperSize === 'A4' || $paperSize === 'A5') {
+                return [...$base, 'pageSize' => $paperSize];
+            }
+
+            if ($paperSize === '50x30mm') {
+                return [
+                    ...$base,
+                    'landscape' => false,
+                    'pageSize'  => ['width' => 50000, 'height' => 30000],
+                ];
+            }
+
+            if ($paperSize === '40x30mm') {
+                return [
+                    ...$base,
+                    'landscape' => false,
+                    'pageSize'  => ['width' => 40000, 'height' => 30000],
+                ];
+            }
+
+            $qty = max(1, min(60, $copies));
+            $heightMm = $extractCssHeightMm(max(42, $qty * 36 + 6));
+
+            return [
+                ...$base,
+                'landscape' => false,
+                'pageSize'  => ['width' => 80000, 'height' => $heightMm * 1000],
+            ];
+        }
+
+        $receiptPaperSize = Setting::normalizeReceiptPaperSize($overrideSize ?: Setting::get('receipt_paper_size', 'A5'));
+
+        if ($receiptPaperSize === '80mm') {
+            $heightMm = $extractCssHeightMm(200);
+            return [
+                ...$base,
+                'landscape' => false,
+                'pageSize'  => ['width' => 80000, 'height' => $heightMm * 1000],
+            ];
+        }
+
+        return [
+            ...$base,
+            'pageSize' => $receiptPaperSize,
+        ];
     }
 
     private function resolvePublicStoragePath(string $relativePath): ?string

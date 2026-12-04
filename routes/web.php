@@ -32,6 +32,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/pos', [posController::class, 'pos'])->name('pos');
+    Route::get('/pos/barcode', [posController::class, 'findByBarcode'])->name('pos.barcode');
     Route::post('/pos/update-cart-item', [posController::class, 'updateCartItem'])->name('pos.update-cart-item');
     Route::delete('/pos/delete-cart-item/{cartId}', [posController::class, 'deleteCartItem'])->name('pos.delete-cart-item');
     Route::post('/pos/clear-cart/{cartId}', [posController::class, 'clearCart'])->name('pos.clear-cart');
@@ -48,6 +49,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/print-receipt', [posController::class, 'printReceipt'])->name('print-receipt');
 
     Route::get('/products', [ProductsController::class, 'index'])->name('products');
+    Route::get('/products/generate-barcode', [ProductsController::class, 'generateBarcode'])->name('products.generate-barcode');
     Route::post('/products', [ProductsController::class, 'store'])->name('products.store');
     Route::post('/products/import', [ProductsController::class, 'import'])->name('products.import');
     Route::post('/products/export', [ProductsController::class, 'export'])->name('products.export');
@@ -108,6 +110,7 @@ Route::middleware(['auth'])->group(function () {
 
 
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
+    Route::get('/settings/printers', [SettingsController::class, 'printers'])->name('settings.printers');
     Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/reset-products-quantities', [SettingsController::class, 'resetProductsQuantities'])->name('settings.reset-products-quantities');
 

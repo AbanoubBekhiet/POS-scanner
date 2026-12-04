@@ -74,9 +74,11 @@ export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn
 
                 <div className="flex-1 overflow-y-auto p-8 text-[#111] space-y-4" style={{ fontFamily: "Arial, sans-serif" }}>
                     {/* Header Section */}
-                    <div className="text-center font-black text-lg mb-2 text-[#1A2D23] tracking-wide">
-                        معرض الباشا
-                    </div>
+                    {(appSettings?.receipt_banner ?? 'معرض الباشا') && (
+                        <div className="text-center font-black text-lg mb-2 text-[#1A2D23] tracking-wide">
+                            {appSettings?.receipt_banner ?? 'معرض الباشا'}
+                        </div>
+                    )}
                     <div className="flex justify-between items-start pb-4 mb-4 border-b-2 border-[#1A2D23] text-right">
                         <div className="space-y-1">
                             <h2 className="text-base font-bold text-[#1A2D23]">
@@ -323,12 +325,21 @@ export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn
 
 export function buildPrintHTML(order, appSettings = {}) {
     const {
+        receipt_banner      = 'معرض الباشا',
         receipt_name        = '',
         receipt_logo_url    = null,
         receipt_logo_base64 = null,
         phone1              = '',
         phone2              = '',
+        receipt_paper_size  = 'A5',
     } = appSettings || {};
+
+    const escapeHtml = (val) => String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const safeBanner = receipt_banner ? escapeHtml(receipt_banner) : '';
 
     const id = order.id || order.order_number || '';
     const date = order.date || '';
@@ -400,7 +411,121 @@ export function buildPrintHTML(order, appSettings = {}) {
             <td>${totalPrice.toFixed(2)}</td>
         </tr>`;
     }).join('');
-    const pageSize = '148mm 210mm';
+    const normalizedPaper = String(receipt_paper_size || 'A5').toLowerCase();
+    const is80mm = normalizedPaper === '80mm';
+    const isA4 = normalizedPaper === 'a4';
+
+    if (is80mm) {
+        const thermalLogoHtml = printLogoUrl
+            ? `<img src="${printLogoUrl}" alt="logo" style="max-height:44px;max-width:100px;object-fit:contain;margin:0 auto 4px;display:block;" />`
+            : '';
+
+        const thermalRows = activeProducts.map((p) => {
+            const qty = p.netQty;
+            const price = parseFloat(p.price || 0);
+            const totalPrice = p.netTotalPrice;
+            const unitLabel = p.unit ? ` ${p.unit}` : '';
+            const pieces = parseInt(p.number_of_items_in_unit || 0);
+            const piecesLabel = pieces > 1 ? `<br><small style="font-size:9px">(${pieces * qty} قطعة)</small>` : '';
+            return `
+            <tr>
+                <td style="text-align:right;word-break:break-word;">${p.name}</td>
+                <td>${qty}${unitLabel}${piecesLabel}</td>
+                <td>${price.toFixed(2)}</td>
+                <td>${totalPrice.toFixed(2)}</td>
+            </tr>`;
+        }).join('');
+
+        const estimatedRowsMm = activeProducts.reduce((sum, p) => {
+            const nameLines = Math.max(1, Math.ceil(String(p.name || '').length / 16));
+            const pieces = parseInt(p.number_of_items_in_unit || 0);
+            return sum + 7 + (nameLines - 1) * 4 + (pieces > 1 ? 4 : 0);
+        }, 0);
+
+        const deltaVal = parseFloat(order.sales_delta ?? 0);
+        const hasDelta = (order.sales_delta || order.sales_delta === 0) && deltaVal !== 0;
+        const deltaHtml = hasDelta ? (() => {
+            const label = deltaVal > 0 ? 'مبلغ إضافي على العميل' : 'يُرجع للعميل';
+            return `<div style="margin-top:6px;padding:5px 6px;border:1.5px solid #000;display:flex;justify-content:space-between;align-items:center;font-weight:bold;font-size:11px;">
+                <span>${label}</span>
+                <span style="font-size:12px;">${Math.abs(deltaVal).toFixed(2)} ج.م</span>
+            </div>`;
+        })() : '';
+
+        const thermalHeightMm = Math.max(
+            100,
+            Math.ceil(
+                95
+                + estimatedRowsMm
+                + (printLogoUrl ? 14 : 0)
+                + (previousBalance !== 0 ? 10 : 0)
+                + (address && address !== '—' ? 5 : 0)
+                + (customerPhone ? 5 : 0)
+                + (hasDelta ? 14 : 0)
+                + (phone1 || phone2 ? 10 : 0)
+            )
+        );
+
+        return `<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>فاتورة طباعة</title>
+        <style>
+            @page { size: 80mm ${thermalHeightMm}mm; margin: 2mm 4mm; }
+            * { margin:0; padding:0; box-sizing:border-box }
+            body { width: 72mm; font-family: Arial, 'Noto Sans Arabic', sans-serif; font-size:11px; color:#000; padding: 1mm 0; }
+            .center { text-align: center; }
+            .store-banner { font-size: 15px; font-weight: 900; margin-bottom: 2px; }
+            .store-sub { font-size: 12px; font-weight: bold; margin-bottom: 4px; }
+            .divider { border-top: 1px dashed #000; margin: 5px 0; }
+            .meta-row { font-size: 10.5px; line-height: 1.45; }
+            table { width: 100%; border-collapse: collapse; margin: 5px 0; table-layout: fixed; }
+            th { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 2px; font-size: 10px; font-weight: bold; text-align: center; }
+            th:first-child { text-align: right; width: 42%; }
+            th:nth-child(2) { width: 18%; }
+            th:nth-child(3) { width: 18%; }
+            th:nth-child(4) { width: 22%; }
+            td { border-bottom: 1px dashed #999; padding: 4px 2px; font-size: 10.5px; font-weight: bold; text-align: center; vertical-align: top; }
+            .totals-box { border-top: 1.5px solid #000; padding-top: 5px; margin-top: 4px; }
+            .total-line { display: flex; justify-content: space-between; font-size: 14px; font-weight: 900; }
+            .phones { text-align: center; font-size: 10.5px; font-weight: bold; margin-top: 6px; }
+            .footer { text-align: center; font-size: 10.5px; font-weight: bold; margin-top: 5px; }
+        </style>
+        </head><body>
+            <div class="center">
+                ${thermalLogoHtml}
+                ${safeBanner ? `<div class="store-banner">${safeBanner}</div>` : ''}
+                ${receipt_name ? `<div class="store-sub">${escapeHtml(receipt_name)}</div>` : ''}
+            </div>
+            <div class="divider"></div>
+            <div class="meta-row">
+                <div><strong>رقم الفاتورة:</strong> ${id}</div>
+                <div><strong>التاريخ:</strong> ${date}</div>
+                <div><strong>العميل:</strong> ${customer}</div>
+                ${previousBalance !== 0 ? `<div><strong>رصيد سابق:</strong> ${previousBalance > 0 ? `${previousBalance.toFixed(2)} ج.م (عليه)` : `${Math.abs(previousBalance).toFixed(2)} - ج.م (له)`}</div>` : ''}
+                ${address && address !== '—' ? `<div><strong>العنوان:</strong> ${address}</div>` : ''}
+                ${customerPhone ? `<div><strong>الهاتف:</strong> ${customerPhone}</div>` : ''}
+                ${paymentType ? `<div><strong>الدفع:</strong> ${paymentType}</div>` : ''}
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>المنتج</th>
+                        <th>الكمية</th>
+                        <th>السعر</th>
+                        <th>الإجمالي</th>
+                    </tr>
+                </thead>
+                <tbody>${thermalRows}</tbody>
+            </table>
+            <div class="totals-box">
+                <div class="total-line"><span>الإجمالي</span><span>${net_total.toFixed(2)} ج.م</span></div>
+                ${deltaHtml}
+            </div>
+            ${phone1 || phone2 ? `<div class="phones">${[phone1, phone2].filter(Boolean).join(' • ')}</div>` : ''}
+            <div class="footer">شكراً لتعاملكم معنا</div>
+        </body></html>`;
+    }
+
+    const pageSize = isA4 ? '210mm 297mm' : '148mm 210mm';
+    const pageMargin = isA4 ? '14mm' : '12mm';
 
     let balanceHtml = '';
     if (previousBalance !== 0 || creditUsed > 0) {
@@ -445,9 +570,9 @@ export function buildPrintHTML(order, appSettings = {}) {
 
     return `<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>فاتورة طباعة</title>
     <style>
-        @page { size: ${pageSize}; margin: 12mm; }
+        @page { size: ${pageSize}; margin: ${pageMargin}; }
         * { margin:0; padding:0; box-sizing:border-box }
-        body { font-family: Arial, 'Noto Sans Arabic', sans-serif; font-size:13px; color:#111; padding: 10px; }
+        body { font-family: Arial, 'Noto Sans Arabic', sans-serif; font-size:${isA4 ? '14px' : '13px'}; color:#111; padding: ${isA4 ? '12px' : '10px'}; }
         .print-header {
             display: flex;
             justify-content: space-between;
@@ -457,8 +582,8 @@ export function buildPrintHTML(order, appSettings = {}) {
             border-bottom: 2px solid #222;
         }
         .print-header img {
-            max-height: 80px;
-            max-width: 150px;
+            max-height: ${isA4 ? '95px' : '80px'};
+            max-width: ${isA4 ? '180px' : '150px'};
             object-fit: contain;
             margin-bottom: 4px;
         }
@@ -503,7 +628,7 @@ export function buildPrintHTML(order, appSettings = {}) {
         .footer { display:none; }
     </style>
     </head><body>
-    <div style="text-align: center; font-size: 18px; font-weight: 900; margin-bottom: 4px; padding-top: 2px; letter-spacing: 0.5px;">معرض الباشا</div>
+    ${safeBanner ? `<div style="text-align: center; font-size: 18px; font-weight: 900; margin-bottom: 4px; padding-top: 2px; letter-spacing: 0.5px;">${safeBanner}</div>` : ''}
     <div class="print-header">
         <div class="header-right">
             <h1>${receipt_name || 'فاتورة طلب'}</h1>

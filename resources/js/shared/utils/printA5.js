@@ -4,7 +4,7 @@
  * - If no printer is connected, backend returns no_printer and an alert toast is shown: "لا يوجد طابعة متصلة".
  * - No popup windows, completely crash-proof.
  */
-export async function printA5(html) {
+export async function printA5(html, { type = 'receipt', paperSize = null, copies = 1 } = {}) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout to allow full printer discovery and spooling
 
@@ -17,7 +17,12 @@ export async function printA5(html) {
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': csrfToken || '',
             },
-            body: JSON.stringify({ html }),
+            body: JSON.stringify({
+                html,
+                type,
+                paper_size: paperSize || null,
+                copies: Number(copies) || 1,
+            }),
             signal: controller.signal,
         });
 
@@ -41,6 +46,10 @@ export async function printA5(html) {
         showToast('فشلت عملية الطباعة، يرجى المحاولة مرة أخرى', 'error');
         return false;
     }
+}
+
+export async function printBarcode(html, options = {}) {
+    return printA5(html, { ...options, type: 'barcode' });
 }
 
 /**

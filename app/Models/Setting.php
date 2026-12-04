@@ -19,8 +19,33 @@ class Setting extends Model
         }
     }
 
+    public static function getWhenMissing(string $key, string $default = ''): string
+    {
+        try {
+            $row = static::where('key', $key)->first();
+            return $row ? (string) ($row->value ?? '') : $default;
+        } catch (\Exception $e) {
+            return $default;
+        }
+    }
+
     public static function set(string $key, mixed $value): void
     {
         static::updateOrCreate(['key' => $key], ['value' => $value]);
+    }
+
+    public static function normalizeReceiptPaperSize(?string $value): string
+    {
+        return match (strtolower(trim((string) $value))) {
+            'a4'    => 'A4',
+            '80mm'  => '80mm',
+            default => 'A5',
+        };
+    }
+
+    public static function normalizeBarcodePaperSize(?string $value): string
+    {
+        $val = trim((string) $value);
+        return in_array($val, ['80mm', '50x30mm', '40x30mm', 'A5', 'A4'], true) ? $val : '80mm';
     }
 }

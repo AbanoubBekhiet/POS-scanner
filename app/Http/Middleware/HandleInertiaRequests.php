@@ -84,24 +84,42 @@ class HandleInertiaRequests extends Middleware
                 $receiptLogoUrl = '/images/receipt-logo.png?v=' . $version;
             }
 
-            $phone1         = \App\Models\Setting::where('key', 'phone1')->value('value') ?? '';
-            $phone2         = \App\Models\Setting::where('key', 'phone2')->value('value') ?? '';
+            $receiptBanner         = \App\Models\Setting::getWhenMissing('receipt_banner', 'معرض الباشا');
+            $phone1                = \App\Models\Setting::get('phone1', '');
+            $phone2                = \App\Models\Setting::get('phone2', '');
+            $defaultCustomerId     = \App\Models\Setting::get('default_customer_id');
+            $defaultBarcodePrinter = (string) \App\Models\Setting::get('default_barcode_printer', '');
+            $defaultReceiptPrinter = (string) \App\Models\Setting::get('default_receipt_printer', '');
+            $receiptPaperSize      = \App\Models\Setting::normalizeReceiptPaperSize(\App\Models\Setting::get('receipt_paper_size', 'A5'));
+            $barcodePaperSize      = \App\Models\Setting::normalizeBarcodePaperSize(\App\Models\Setting::get('barcode_paper_size', '80mm'));
             return [
-                'receipt_name'        => $receiptName,
-                'receipt_logo_url'    => $receiptLogoUrl,
-                'receipt_logo_base64' => $receiptLogoBase64,
+                'receipt_banner'          => $receiptBanner,
+                'receipt_name'            => $receiptName,
+                'receipt_logo_url'        => $receiptLogoUrl,
+                'receipt_logo_base64'     => $receiptLogoBase64,
 
-                'phone1'              => $phone1,
-                'phone2'              => $phone2,
+                'phone1'                  => $phone1,
+                'phone2'                  => $phone2,
+                'default_customer_id'     => $defaultCustomerId ? (int) $defaultCustomerId : null,
+                'default_barcode_printer' => $defaultBarcodePrinter,
+                'default_receipt_printer' => $defaultReceiptPrinter,
+                'receipt_paper_size'      => $receiptPaperSize,
+                'barcode_paper_size'      => $barcodePaperSize,
             ];
         } catch (\Exception $e) {
             return [
-                'receipt_name'        => 'أبو الدهب',
-                'receipt_logo_url'    => null,
-                'receipt_logo_base64' => null,
+                'receipt_banner'          => 'معرض الباشا',
+                'receipt_name'            => 'أبو الدهب',
+                'receipt_logo_url'        => null,
+                'receipt_logo_base64'     => null,
 
-                'phone1'              => '',
-                'phone2'              => '',
+                'phone1'                  => '',
+                'phone2'                  => '',
+                'default_customer_id'     => null,
+                'default_barcode_printer' => '',
+                'default_receipt_printer' => '',
+                'receipt_paper_size'      => 'A5',
+                'barcode_paper_size'      => '80mm',
             ];
         }
     }

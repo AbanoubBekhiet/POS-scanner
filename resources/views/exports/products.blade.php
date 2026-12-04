@@ -36,6 +36,7 @@
         <thead>
             <tr>
                 <th>المعرف</th>
+                <th>الباركود</th>
                 <th>الاسم</th>
                 <th>السعر</th>
                 <th>سعر التكلفة</th>
@@ -49,6 +50,7 @@
             @foreach($products as $product)
                 <tr>
                     <td>{{ $product->id }}</td>
+                    <td style="font-family: monospace; direction: ltr;">{{ $product->barcode }}</td>
                     <td>{{ $product->name }}</td>
                     <td>{{ $product->price }}</td>
                     <td>{{ $product->cost_price }}</td>

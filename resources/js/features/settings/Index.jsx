@@ -2,14 +2,29 @@ import { useState, useRef, useEffect } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import AppLayout from '../../shared/layouts/AppLayout'
 import ConfirmDialog from '../../shared/components/ConfirmDialog'
-import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2 } from 'lucide-react'
+import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2, User, Search, ChevronDown, Printer, Barcode, RefreshCw } from 'lucide-react'
 
-export default function SettingsIndex({ settings = {} }) {
+export default function SettingsIndex({ settings = {}, customers = [], printers: initialPrinters = [], printersSource: initialPrintersSource = 'electron' }) {
     const { flash, errors } = usePage().props
 
-    const [receiptName, setReceiptName] = useState(settings.receipt_name || 'أبو الدهب')
-    const [phone1, setPhone1]           = useState(settings.phone1 || '')
-    const [phone2, setPhone2]           = useState(settings.phone2 || '')
+    const [receiptBanner, setReceiptBanner]       = useState(settings.receipt_banner ?? 'معرض الباشا')
+    const [receiptName, setReceiptName]           = useState(settings.receipt_name || 'أبو الدهب')
+    const [phone1, setPhone1]                     = useState(settings.phone1 || '')
+    const [phone2, setPhone2]                     = useState(settings.phone2 || '')
+    const resolvedInitialCustomerId = settings.default_customer_id || customers[0]?.id || ''
+    const [defaultCustomerId, setDefaultCustomerId] = useState(resolvedInitialCustomerId)
+    const [customerSearch, setCustomerSearch]     = useState('')
+    const [showCustomerDropdown, setShowCustomerDropdown] = useState(false)
+    const customerDropdownRef = useRef(null)
+
+    const [printers, setPrinters]                       = useState(initialPrinters || [])
+    const [printersSource, setPrintersSource]           = useState(initialPrintersSource || 'electron')
+    const [loadingPrinters, setLoadingPrinters]         = useState(false)
+    const [printersError, setPrintersError]             = useState('')
+    const [defaultBarcodePrinter, setDefaultBarcodePrinter] = useState(settings.default_barcode_printer || '')
+    const [defaultReceiptPrinter, setDefaultReceiptPrinter] = useState(settings.default_receipt_printer || '')
+    const [receiptPaperSize, setReceiptPaperSize]           = useState(settings.receipt_paper_size || 'A5')
+    const [barcodePaperSize, setBarcodePaperSize]           = useState(settings.barcode_paper_size || '80mm')
 
     const [logoFile, setLogoFile]       = useState(null)
     const [logoPreview, setLogoPreview] = useState(settings.receipt_logo_url || null)
@@ -23,10 +38,57 @@ export default function SettingsIndex({ settings = {} }) {
         } else if (!logoFile) {
             setLogoPreview(null)
         }
+        if (settings.receipt_banner !== undefined) setReceiptBanner(settings.receipt_banner ?? 'معرض الباشا')
         if (settings.receipt_name) setReceiptName(settings.receipt_name)
         if (settings.phone1 !== undefined) setPhone1(settings.phone1 || '')
         if (settings.phone2 !== undefined) setPhone2(settings.phone2 || '')
-    }, [settings])
+        setDefaultCustomerId(settings.default_customer_id || customers[0]?.id || '')
+        setDefaultBarcodePrinter(settings.default_barcode_printer || '')
+        setDefaultReceiptPrinter(settings.default_receipt_printer || '')
+        setReceiptPaperSize(settings.receipt_paper_size || 'A5')
+        setBarcodePaperSize(settings.barcode_paper_size || '80mm')
+    }, [settings, customers])
+
+    useEffect(() => {
+        setPrinters(initialPrinters || [])
+        setPrintersSource(initialPrintersSource || 'electron')
+    }, [initialPrinters, initialPrintersSource])
+
+    const refreshPrinters = async () => {
+        if (loadingPrinters) return
+        setLoadingPrinters(true)
+        setPrintersError('')
+        try {
+            const res = await fetch('/settings/printers', {
+                headers: { Accept: 'application/json' },
+            })
+            if (!res.ok) {
+                throw new Error('Failed to fetch printers')
+            }
+            const data = await res.json()
+            setPrinters(Array.isArray(data?.printers) ? data.printers : [])
+            setPrintersSource(data?.source || 'electron')
+        } catch {
+            setPrintersError('تعذر تحديث قائمة الطابعات المتصلة حالياً')
+        } finally {
+            setLoadingPrinters(false)
+        }
+    }
+
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (customerDropdownRef.current && !customerDropdownRef.current.contains(e.target)) {
+                setShowCustomerDropdown(false)
+            }
+        }
+        document.addEventListener('mousedown', handleOutside)
+        return () => document.removeEventListener('mousedown', handleOutside)
+    }, [])
+
+    const selectedDefaultCustomer = customers.find(c => Number(c.id) === Number(defaultCustomerId)) || null
+    const filteredCustomers = customers.filter(c =>
+        c.name.toLowerCase().includes(customerSearch.toLowerCase())
+    )
 
     const handleLogoChange = (e) => {
         const file = e.target.files[0]
@@ -54,12 +116,20 @@ export default function SettingsIndex({ settings = {} }) {
 
     const handleSubmit = (e) => {
         e.preventDefault()
+        const effectiveCustomerId = defaultCustomerId || customers[0]?.id
+        if (!effectiveCustomerId) return
         setProcessing(true)
 
         router.post('/settings', {
+            receipt_banner: receiptBanner,
             receipt_name: receiptName,
             phone1: phone1,
             phone2: phone2,
+            default_customer_id: effectiveCustomerId,
+            default_barcode_printer: defaultBarcodePrinter,
+            default_receipt_printer: defaultReceiptPrinter,
+            receipt_paper_size: receiptPaperSize,
+            barcode_paper_size: barcodePaperSize,
             receipt_logo: logoFile,
             remove_logo: logoRemoved && !logoFile ? '1' : '0',
             reset_default_logo: (logoPreview === '/images/receipt-logo.png' && !logoFile) ? '1' : '0',
@@ -117,30 +187,56 @@ export default function SettingsIndex({ settings = {} }) {
                     {/* Card */}
                     <div className="rounded-2xl p-6 space-y-6" style={{ backgroundColor: '#FFFFFF', border: '1px solid #EAE8E2' }}>
 
-                        {/* Receipt Name */}
-                        <div>
-                            <label className="block text-sm font-bold mb-2" style={{ color: '#1A2D23' }}>
-                                اسم البرنامج / المحل
-                            </label>
-                            <p className="text-xs mb-3" style={{ color: '#9A978F' }}>
-                                هذا الاسم سيُطبع في أعلى الفاتورة
-                            </p>
-                            <input
-                                type="text"
-                                value={receiptName}
-                                onChange={e => setReceiptName(e.target.value)}
-                                placeholder="مثال: أبو الدهب للتجارة"
-                                required
-                                className={inputClass}
-                                style={inputStyle}
-                                onFocus={e => Object.assign(e.target.style, focusStyle)}
-                                onBlur={e => Object.assign(e.target.style, blurStyle)}
-                            />
-                            {errors?.receipt_name && (
-                                <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
-                                    {errors.receipt_name}
+                        {/* Receipt Banner & Store Name */}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div>
+                                <label className="block text-sm font-bold mb-2" style={{ color: '#1A2D23' }}>
+                                    عنوان منتصف أعلى الفاتورة
+                                </label>
+                                <p className="text-xs mb-3" style={{ color: '#9A978F' }}>
+                                    يظهر هذا العنوان في منتصف أعلى الفاتورة (مثل: معرض الباشا)
                                 </p>
-                            )}
+                                <input
+                                    type="text"
+                                    value={receiptBanner}
+                                    onChange={e => setReceiptBanner(e.target.value)}
+                                    placeholder="مثال: معرض الباشا"
+                                    className={inputClass}
+                                    style={inputStyle}
+                                    onFocus={e => Object.assign(e.target.style, focusStyle)}
+                                    onBlur={e => Object.assign(e.target.style, blurStyle)}
+                                />
+                                {errors?.receipt_banner && (
+                                    <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                        {errors.receipt_banner}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-bold mb-2" style={{ color: '#1A2D23' }}>
+                                    اسم البرنامج / المحل
+                                </label>
+                                <p className="text-xs mb-3" style={{ color: '#9A978F' }}>
+                                    هذا الاسم سيُطبع في رأس الفاتورة
+                                </p>
+                                <input
+                                    type="text"
+                                    value={receiptName}
+                                    onChange={e => setReceiptName(e.target.value)}
+                                    placeholder="مثال: أبو الدهب للتجارة"
+                                    required
+                                    className={inputClass}
+                                    style={inputStyle}
+                                    onFocus={e => Object.assign(e.target.style, focusStyle)}
+                                    onBlur={e => Object.assign(e.target.style, blurStyle)}
+                                />
+                                {errors?.receipt_name && (
+                                    <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                        {errors.receipt_name}
+                                    </p>
+                                )}
+                            </div>
                         </div>
 
                         {/* Divider */}
@@ -186,6 +282,95 @@ export default function SettingsIndex({ settings = {} }) {
                         </div>
 
 
+
+                        {/* Default Customer for POS */}
+                        <div style={{ borderTop: '1px solid #EAE8E2' }} />
+
+                        <div>
+                            <label className="flex items-center gap-2 text-sm font-bold mb-2" style={{ color: '#1A2D23' }}>
+                                <User className="w-4 h-4" style={{ color: '#2E5A44' }} />
+                                العميل الافتراضي في شاشة المبيعات (POS)
+                            </label>
+                            <p className="text-xs mb-3" style={{ color: '#9A978F' }}>
+                                سيتم اختيار هذا العميل تلقائياً عند فتح شاشة المبيعات أو بدء فاتورة جديدة
+                            </p>
+
+                            <div className="relative" ref={customerDropdownRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCustomerDropdown(v => !v)}
+                                    className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl text-sm font-semibold transition-all cursor-pointer"
+                                    style={{ backgroundColor: '#F4F3EF', border: '1.5px solid #E2E0DA', color: '#1A2D23' }}
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <User className="w-4 h-4 text-[#2E5A44] flex-shrink-0" />
+                                        <span className={selectedDefaultCustomer ? 'text-[#1A2D23] truncate' : 'text-[#9A978F]'}>
+                                            {selectedDefaultCustomer ? selectedDefaultCustomer.name : 'اختر العميل الافتراضي...'}
+                                        </span>
+                                    </div>
+                                    <ChevronDown className={`w-4 h-4 text-[#9A978F] flex-shrink-0 transition-transform ${showCustomerDropdown ? 'rotate-180' : ''}`} />
+                                </button>
+
+                                {showCustomerDropdown && (
+                                    <div className="absolute top-full right-0 left-0 mt-1.5 bg-white border border-[#EAE8E2] rounded-xl shadow-xl z-40 overflow-hidden">
+                                        <div className="p-2 border-b border-[#F0EDE8]">
+                                            <div className="relative">
+                                                <Search className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#9A978F]" />
+                                                <input
+                                                    type="text"
+                                                    value={customerSearch}
+                                                    onChange={(e) => setCustomerSearch(e.target.value)}
+                                                    placeholder="ابحث عن عميل..."
+                                                    autoFocus
+                                                    className="w-full pr-8 pl-3 py-2 text-sm rounded-lg border border-[#E2E0DA] focus:outline-none focus:border-[#3A7259] text-right"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="max-h-56 overflow-y-auto">
+                                            {filteredCustomers.length === 0 ? (
+                                                <div className="py-5 text-center text-xs text-[#9A978F]">لا يوجد عملاء مطابقون</div>
+                                            ) : (
+                                                filteredCustomers.map(c => {
+                                                    const isSelected = Number(defaultCustomerId) === Number(c.id)
+                                                    return (
+                                                        <button
+                                                            key={c.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setDefaultCustomerId(c.id)
+                                                                setCustomerSearch('')
+                                                                setShowCustomerDropdown(false)
+                                                            }}
+                                                            className={`w-full text-right px-4 py-2.5 text-sm flex items-center justify-between gap-2 border-b border-[#F9F7F4] last:border-0 transition-colors cursor-pointer ${
+                                                                isSelected ? 'bg-[#EEF4F1] text-[#2E5A44] font-bold' : 'text-[#1A2D23] hover:bg-[#FAF9F6]'
+                                                            }`}
+                                                        >
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="w-6 h-6 rounded-full bg-[#D5E6DC] flex items-center justify-center flex-shrink-0">
+                                                                    <User className="w-3 h-3 text-[#2E5A44]" />
+                                                                </div>
+                                                                <span>{c.name}</span>
+                                                            </div>
+                                                            {isSelected && <CheckCircle className="w-4 h-4 text-[#2E5A44]" />}
+                                                        </button>
+                                                    )
+                                                })
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {errors?.default_customer_id && (
+                                <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                    {errors.default_customer_id}
+                                </p>
+                            )}
+                        </div>
+
+                        {/* Divider */}
+                        <div style={{ borderTop: '1px solid #EAE8E2' }} />
 
                         {/* Logo Upload */}
                         <div>
@@ -273,6 +458,300 @@ export default function SettingsIndex({ settings = {} }) {
                                     {errors.receipt_logo}
                                 </p>
                             )}
+                        </div>
+                    </div>
+
+                    {/* Printers Section */}
+                    <div className="flex items-center justify-between gap-3 pt-2">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                                style={{ backgroundColor: '#EEF4F1' }}>
+                                <Printer className="w-5 h-5" style={{ color: '#2E5A44' }} />
+                            </div>
+                            <div>
+                                <h2 className="text-base font-bold" style={{ color: '#1A2D23' }}>إعدادات الطابعات</h2>
+                                <p className="text-xs" style={{ color: '#9A978F' }}>عرض الطابعات المتصلة بالجهاز وتحديد طابعة الباركود وطابعة الفواتير</p>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={refreshPrinters}
+                            disabled={loadingPrinters}
+                            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border border-[#ADCBBB] bg-[#EEF4F1] text-[#2E5A44] hover:bg-[#DCEEE4] transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                            <RefreshCw className={`w-3.5 h-3.5 ${loadingPrinters ? 'animate-spin' : ''}`} />
+                            <span>{loadingPrinters ? 'جارٍ البحث...' : 'تحديث الطابعات'}</span>
+                        </button>
+                    </div>
+
+                    <div className="rounded-2xl p-6 space-y-6" style={{ backgroundColor: '#FFFFFF', border: '1px solid #EAE8E2' }}>
+                        {/* Connected Printers List */}
+                        <div>
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                                <label className="text-sm font-bold" style={{ color: '#1A2D23' }}>
+                                    الطابعات المتصلة بالجهاز
+                                </label>
+                                <span
+                                    className="text-xs font-bold px-2.5 py-1 rounded-full"
+                                    style={{
+                                        backgroundColor: printers.length > 0 ? '#EEF4F1' : '#F4F3EF',
+                                        color: printers.length > 0 ? '#2E5A44' : '#7C7870',
+                                    }}
+                                >
+                                    {printers.length > 0 ? `${printers.length} طابعة متصلة` : 'لا توجد طابعات متصلة'}
+                                </span>
+                            </div>
+
+                            {printersError && (
+                                <p className="text-xs mb-3 text-[#C0392B] font-bold">{printersError}</p>
+                            )}
+
+                            {printers.length === 0 ? (
+                                <div className="rounded-xl p-5 text-center border border-dashed border-[#D8D5CD] bg-[#FAF9F6]">
+                                    <Printer className="w-8 h-8 mx-auto mb-2 text-[#9A978F]" />
+                                    <p className="text-sm font-bold text-[#1A2D23]">لا توجد طابعات متصلة بالجهاز حالياً</p>
+                                    <p className="text-xs text-[#9A978F] mt-1">
+                                        تأكد من توصيل طابعة الباركود أو طابعة الفواتير وتعريفها على الجهاز ثم اضغط &quot;تحديث الطابعات&quot;
+                                    </p>
+                                    {printersSource === 'unavailable' && (
+                                        <p className="text-[11px] text-[#B9770E] font-semibold mt-2">
+                                            ملاحظة: يتم اكتشاف الطابعات تلقائياً عند تشغيل البرنامج من تطبيق سطح المكتب
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {printers.map((printer) => {
+                                        const isBarcodeDefault = defaultBarcodePrinter === printer.name
+                                        const isReceiptDefault = defaultReceiptPrinter === printer.name
+
+                                        return (
+                                            <div
+                                                key={printer.name}
+                                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border transition-colors"
+                                                style={{
+                                                    backgroundColor: (isBarcodeDefault || isReceiptDefault) ? '#F7FAF8' : '#FAF9F6',
+                                                    borderColor: (isBarcodeDefault || isReceiptDefault) ? '#ADCBBB' : '#EAE8E2',
+                                                }}
+                                            >
+                                                <div className="flex items-start gap-3 min-w-0">
+                                                    <div className="w-9 h-9 rounded-lg bg-white border border-[#EAE8E2] flex items-center justify-center flex-shrink-0 text-[#2E5A44]">
+                                                        <Printer className="w-4 h-4" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-sm font-bold text-[#1A2D23] truncate">
+                                                                {printer.display_name || printer.name}
+                                                            </span>
+                                                            {printer.is_default && (
+                                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F3EF] text-[#5C5950] border border-[#E2E0DA]">
+                                                                    افتراضي النظام
+                                                                </span>
+                                                            )}
+                                                            {isBarcodeDefault && (
+                                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EEF4F1] text-[#2E5A44] border border-[#ADCBBB]">
+                                                                    طابعة الباركود
+                                                                </span>
+                                                            )}
+                                                            {isReceiptDefault && (
+                                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#2E5A44] text-white">
+                                                                    طابعة الفواتير
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {printer.display_name && printer.display_name !== printer.name && (
+                                                            <p className="text-[11px] text-[#7C7870] font-mono truncate mt-0.5" dir="ltr">
+                                                                {printer.name}
+                                                            </p>
+                                                        )}
+                                                        {printer.description && (
+                                                            <p className="text-xs text-[#9A978F] truncate mt-0.5">
+                                                                {printer.description}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 flex-shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDefaultBarcodePrinter(isBarcodeDefault ? '' : printer.name)}
+                                                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                                            isBarcodeDefault
+                                                                ? 'bg-[#2E5A44] text-white border-[#2E5A44]'
+                                                                : 'bg-white text-[#2E5A44] border-[#ADCBBB] hover:bg-[#EEF4F1]'
+                                                        }`}
+                                                    >
+                                                        <Barcode className="w-3.5 h-3.5" />
+                                                        <span>{isBarcodeDefault ? 'محددة للباركود' : 'تعيين للباركود'}</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDefaultReceiptPrinter(isReceiptDefault ? '' : printer.name)}
+                                                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                                            isReceiptDefault
+                                                                ? 'bg-[#1A2D23] text-white border-[#1A2D23]'
+                                                                : 'bg-white text-[#1A2D23] border-[#E2E0DA] hover:bg-[#F4F3EF]'
+                                                        }`}
+                                                    >
+                                                        <FileText className="w-3.5 h-3.5" />
+                                                        <span>{isReceiptDefault ? 'محددة للريسبتس' : 'تعيين للريسبتس'}</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        <div style={{ borderTop: '1px solid #EAE8E2' }} />
+
+                        {/* Default Barcode & Receipt Printer + Paper Size Selectors */}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="rounded-xl p-4 border border-[#EAE8E2] bg-[#FAF9F6] space-y-4">
+                                <div>
+                                    <label className="flex items-center gap-2 text-sm font-bold mb-1.5" style={{ color: '#1A2D23' }}>
+                                        <Barcode className="w-4 h-4" style={{ color: '#2E5A44' }} />
+                                        طابعة الباركود الافتراضية
+                                    </label>
+                                    <p className="text-xs mb-2.5" style={{ color: '#9A978F' }}>
+                                        تُستخدم لطباعة ملصقات الباركود للمنتجات
+                                    </p>
+                                    <select
+                                        value={defaultBarcodePrinter}
+                                        onChange={(e) => setDefaultBarcodePrinter(e.target.value)}
+                                        className={inputClass}
+                                        style={{ ...inputStyle, backgroundColor: '#FFFFFF' }}
+                                    >
+                                        <option value="">طابعة النظام الافتراضية (تلقائي)</option>
+                                        {defaultBarcodePrinter && !printers.some(p => p.name === defaultBarcodePrinter) && (
+                                            <option value={defaultBarcodePrinter}>
+                                                {defaultBarcodePrinter} (غير متصلة حالياً)
+                                            </option>
+                                        )}
+                                        {printers.map(p => (
+                                            <option key={p.name} value={p.name}>
+                                                {p.display_name || p.name}{p.is_default ? ' (افتراضي النظام)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {defaultBarcodePrinter && !printers.some(p => p.name === defaultBarcodePrinter) && printersSource !== 'unavailable' && (
+                                        <p className="text-[11px] mt-1.5 font-semibold" style={{ color: '#B9770E' }}>
+                                            هذه الطابعة غير ظاهرة ضمن الطابعات المتصلة حالياً
+                                        </p>
+                                    )}
+                                    {errors?.default_barcode_printer && (
+                                        <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                            {errors.default_barcode_printer}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold mb-1.5" style={{ color: '#1A2D23' }}>
+                                        مقاس ورق طابعة الباركود
+                                    </label>
+                                    <select
+                                        value={barcodePaperSize}
+                                        onChange={(e) => setBarcodePaperSize(e.target.value)}
+                                        className={inputClass}
+                                        style={{ ...inputStyle, backgroundColor: '#FFFFFF' }}
+                                    >
+                                        <option value="80mm">رول حراري 80 مللي (الافتراضي)</option>
+                                        <option value="50x30mm">ملصق 50 × 30 مللي</option>
+                                        <option value="40x30mm">ملصق 40 × 30 مللي</option>
+                                        <option value="A5">ورق A5 (148 × 210 مم)</option>
+                                        <option value="A4">ورق A4 (210 × 297 مم)</option>
+                                    </select>
+                                    <p className="text-[11px] mt-1.5" style={{ color: '#9A978F' }}>
+                                        المقاس الافتراضي لطابعة الباركود مضبوط على 80 مللي
+                                    </p>
+                                    {errors?.barcode_paper_size && (
+                                        <p className="text-xs mt-1 text-[#C0392B] font-bold">
+                                            {errors.barcode_paper_size}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="rounded-xl p-4 border border-[#EAE8E2] bg-[#FAF9F6] space-y-4">
+                                <div>
+                                    <label className="flex items-center gap-2 text-sm font-bold mb-1.5" style={{ color: '#1A2D23' }}>
+                                        <FileText className="w-4 h-4" style={{ color: '#2E5A44' }} />
+                                        طابعة الفواتير (الريسبتس) الافتراضية
+                                    </label>
+                                    <p className="text-xs mb-2.5" style={{ color: '#9A978F' }}>
+                                        تُستخدم لطباعة الفواتير والريسيت من شاشة المبيعات والطلبات
+                                    </p>
+                                    <select
+                                        value={defaultReceiptPrinter}
+                                        onChange={(e) => setDefaultReceiptPrinter(e.target.value)}
+                                        className={inputClass}
+                                        style={{ ...inputStyle, backgroundColor: '#FFFFFF' }}
+                                    >
+                                        <option value="">طابعة النظام الافتراضية (تلقائي)</option>
+                                        {defaultReceiptPrinter && !printers.some(p => p.name === defaultReceiptPrinter) && (
+                                            <option value={defaultReceiptPrinter}>
+                                                {defaultReceiptPrinter} (غير متصلة حالياً)
+                                            </option>
+                                        )}
+                                        {printers.map(p => (
+                                            <option key={p.name} value={p.name}>
+                                                {p.display_name || p.name}{p.is_default ? ' (افتراضي النظام)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {defaultReceiptPrinter && !printers.some(p => p.name === defaultReceiptPrinter) && printersSource !== 'unavailable' && (
+                                        <p className="text-[11px] mt-1.5 font-semibold" style={{ color: '#B9770E' }}>
+                                            هذه الطابعة غير ظاهرة ضمن الطابعات المتصلة حالياً
+                                        </p>
+                                    )}
+                                    {errors?.default_receipt_printer && (
+                                        <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                            {errors.default_receipt_printer}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold mb-1.5" style={{ color: '#1A2D23' }}>
+                                        مقاس ورق الفواتير (A4 / A5 / 80mm)
+                                    </label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {[
+                                            { value: 'A5', label: 'A5', desc: '148 × 210 مم' },
+                                            { value: 'A4', label: 'A4', desc: '210 × 297 مم' },
+                                            { value: '80mm', label: '80mm', desc: 'رول حراري 80 مللي' },
+                                        ].map(opt => {
+                                            const active = receiptPaperSize === opt.value
+                                            return (
+                                                <button
+                                                    key={opt.value}
+                                                    type="button"
+                                                    onClick={() => setReceiptPaperSize(opt.value)}
+                                                    className={`px-2.5 py-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                                                        active
+                                                            ? 'bg-[#2E5A44] text-white border-[#2E5A44] shadow-sm'
+                                                            : 'bg-white text-[#1A2D23] border-[#E2E0DA] hover:bg-[#F4F3EF]'
+                                                    }`}
+                                                >
+                                                    <div className="text-sm font-bold" dir="ltr">{opt.label}</div>
+                                                    <div className={`text-[10px] mt-0.5 ${active ? 'text-[#DCEEE4]' : 'text-[#9A978F]'}`}>
+                                                        {opt.desc}
+                                                    </div>
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                    {errors?.receipt_paper_size && (
+                                        <p className="text-xs mt-1.5 text-[#C0392B] font-bold">
+                                            {errors.receipt_paper_size}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
                         </div>
                     </div>
 

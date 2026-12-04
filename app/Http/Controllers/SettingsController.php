@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use App\Models\User;
+use App\Services\PrinterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class SettingsController extends Controller
 {
-    public function index()
+    public function index(PrinterService $printerService)
     {
+        $receiptBanner  = Setting::getWhenMissing('receipt_banner', 'معرض الباشا');
         $receiptName    = Setting::get('receipt_name', 'أبو الدهب');
         $receiptLogoVal = Setting::get('receipt_logo');
         $disk           = \Illuminate\Support\Facades\Storage::disk('public');
@@ -41,39 +45,93 @@ class SettingsController extends Controller
             $isStaticLogo = true;
         }
 
-        $phone1         = Setting::get('phone1', '');
-        $phone2         = Setting::get('phone2', '');
+        $phone1            = Setting::get('phone1', '');
+        $phone2            = Setting::get('phone2', '');
+        $customers         = User::where('role', 'customer')
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $savedDefaultId    = Setting::get('default_customer_id');
+        $defaultCustomerId = ($savedDefaultId !== null && $savedDefaultId !== '' && $customers->contains('id', (int) $savedDefaultId))
+            ? (int) $savedDefaultId
+            : ($customers->firstWhere('name', 'بيع يومي')?->id ?? $customers->first()?->id);
+
+        $printerData            = $printerService->getConnectedPrinters();
+        $defaultBarcodePrinter  = Setting::get('default_barcode_printer', '');
+        $defaultReceiptPrinter  = Setting::get('default_receipt_printer', '');
+
+        $receiptPaperSize = Setting::normalizeReceiptPaperSize(Setting::get('receipt_paper_size', 'A5'));
+        $barcodePaperSize = Setting::normalizeBarcodePaperSize(Setting::get('barcode_paper_size', '80mm'));
 
         return Inertia::render('settings/Index', [
-            'settings' => [
-                'receipt_name'        => $receiptName,
-                'receipt_logo_url'    => $receiptLogoUrl,
-                'receipt_logo_base64' => $receiptLogoBase64,
-                'is_static_logo'      => $isStaticLogo,
+            'customers'      => $customers,
+            'printers'       => $printerData['printers'],
+            'printersSource' => $printerData['source'],
+            'settings'       => [
+                'receipt_banner'          => $receiptBanner,
+                'receipt_name'            => $receiptName,
+                'receipt_logo_url'        => $receiptLogoUrl,
+                'receipt_logo_base64'     => $receiptLogoBase64,
+                'is_static_logo'          => $isStaticLogo,
 
-                'phone1'              => $phone1,
-                'phone2'              => $phone2,
+                'phone1'                  => $phone1,
+                'phone2'                  => $phone2,
+                'default_customer_id'     => $defaultCustomerId ? (int) $defaultCustomerId : null,
+                'default_barcode_printer' => $defaultBarcodePrinter,
+                'default_receipt_printer' => $defaultReceiptPrinter,
+                'receipt_paper_size'      => $receiptPaperSize,
+                'barcode_paper_size'      => $barcodePaperSize,
             ],
         ]);
+    }
+
+    public function printers(PrinterService $printerService)
+    {
+        return response()->json($printerService->getConnectedPrinters());
     }
 
     public function update(Request $request)
     {
         $request->validate([
-            'receipt_name' => 'required|string|max:255',
-            'receipt_logo' => 'nullable|file|mimes:png,jpg,jpeg,gif,svg,webp|max:10240',
+            'receipt_banner'          => 'nullable|string|max:255',
+            'receipt_name'            => 'required|string|max:255',
+            'receipt_logo'            => 'nullable|file|mimes:png,jpg,jpeg,gif,svg,webp|max:10240',
 
-            'phone1'       => 'nullable|string|max:30',
-            'phone2'       => 'nullable|string|max:30',
+            'phone1'                  => 'nullable|string|max:30',
+            'phone2'                  => 'nullable|string|max:30',
+            'default_customer_id'     => [
+                'required',
+                'integer',
+                Rule::exists('users', 'id')->where(fn($q) => $q->where('role', 'customer')),
+            ],
+            'default_barcode_printer' => 'nullable|string|max:255',
+            'default_receipt_printer' => 'nullable|string|max:255',
+            'receipt_paper_size'      => 'nullable|string|in:A4,A5,80mm',
+            'barcode_paper_size'      => 'nullable|string|in:80mm,50x30mm,40x30mm,A5,A4',
         ], [
-            'receipt_logo.max'   => 'حجم الشعار يجب ألا يتجاوز 10 ميجابايت',
-            'receipt_logo.mimes' => 'صيغة الشعار يجب أن تكون صورة (PNG, JPG, JPEG, WEBP, GIF, SVG)',
+            'receipt_logo.max'             => 'حجم الشعار يجب ألا يتجاوز 10 ميجابايت',
+            'receipt_logo.mimes'           => 'صيغة الشعار يجب أن تكون صورة (PNG, JPG, JPEG, WEBP, GIF, SVG)',
+            'default_customer_id.required' => 'يرجى اختيار العميل الافتراضي',
+            'default_customer_id.exists'   => 'العميل الافتراضي المختار غير صالح',
+            'receipt_paper_size.in'        => 'مقاس ورق الفواتير يجب أن يكون A4 أو A5 أو 80mm',
+            'barcode_paper_size.in'        => 'مقاس ورق الباركود المختار غير صالح',
         ]);
 
+        Setting::set('receipt_banner', trim((string) $request->input('receipt_banner', '')));
         Setting::set('receipt_name', $request->receipt_name);
 
         Setting::set('phone1', $request->phone1 ?? '');
         Setting::set('phone2', $request->phone2 ?? '');
+        Setting::set('default_customer_id', (string) $request->input('default_customer_id'));
+        Setting::set('default_barcode_printer', trim((string) $request->input('default_barcode_printer', '')));
+        Setting::set('default_receipt_printer', trim((string) $request->input('default_receipt_printer', '')));
+        Setting::set('receipt_paper_size', Setting::normalizeReceiptPaperSize($request->input('receipt_paper_size')));
+        Setting::set('barcode_paper_size', Setting::normalizeBarcodePaperSize($request->input('barcode_paper_size')));
+
+        // If no active cart items exist, clear pinned session customer so the new default applies immediately in POS
+        if (auth()->id() && !\App\Models\Cart::where('user_id', auth()->id())->exists()) {
+            session()->forget('pos_active_customer_id');
+        }
 
         if ($request->hasFile('receipt_logo')) {
             // Delete old logo file

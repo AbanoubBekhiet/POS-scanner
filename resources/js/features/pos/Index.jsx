@@ -6,13 +6,18 @@ import Cart from './components/Cart'
 import POSProductCard from './components/POSProductCard'
 import CategoryFilter from '../products/components/CategoryFilter'
 import { Minimize2, ArrowLeft, RefreshCw, Printer, X, Check, AlertCircle, ChevronLeft, ChevronRight, FileText, Calendar } from 'lucide-react'
+import { useBarcodeScanner, playScanBeep, normalizeBarcode } from './hooks/useBarcodeScanner'
 import { buildPrintHTML } from '../orders/components/OrderDetailsModal'
 import { printA5 } from '../../shared/utils/printA5'
 
-export default function POSIndex({ products: paginationData, categories, customers, pendingCarts, activeCart, activeCustomer, edit_order, recentOrders = [], completed_order }) {
+export default function POSIndex({ products: paginationData, categories, customers, pendingCarts, activeCart, activeCustomer, defaultCustomerId = null, edit_order, recentOrders = [], completed_order }) {
     const { flash, appSettings } = usePage().props
 
-    const defaultCustomer = customers?.find(c => c.name === 'بيع يومي') || null
+    const fallbackCustomer = customers?.find(c => c.name === 'بيع يومي') || customers?.[0] || null
+    const resolvedDefaultId = defaultCustomerId ?? appSettings?.default_customer_id
+    const defaultCustomer = (resolvedDefaultId
+        ? customers?.find(c => Number(c.id) === Number(resolvedDefaultId))
+        : null) || fallbackCustomer
 
     // ── Active cart state (starts from server props or localStorage fallback) ──────────────────────────────
     const [cart, setCart] = useState(() => {
@@ -42,25 +47,8 @@ export default function POSIndex({ products: paginationData, categories, custome
         return activeCart || []
     })
 
-    const [selectedCustomer, setSelectedCustomer] = useState(() => {
-        if (edit_order) {
-            return activeCustomer || defaultCustomer
-        }
-        if (activeCustomer) {
-            return activeCustomer
-        }
-        try {
-            const savedCust = localStorage.getItem('pos_active_customer')
-            if (savedCust) {
-                const parsed = JSON.parse(savedCust)
-                if (parsed && parsed.id) {
-                    const found = customers?.find(c => c.id === parsed.id)
-                    return found || parsed
-                }
-            }
-        } catch (e) {}
-        return activeCustomer || defaultCustomer
-    })
+    // ── Selected customer state (server activeCustomer or Setting defaultCustomer) ──
+    const [selectedCustomer, setSelectedCustomer] = useState(() => activeCustomer || defaultCustomer)
     const [showCart, setShowCart]                 = useState(false)
     const [orderDate, setOrderDate]               = useState('')
     const [isSaving, setIsSaving]                 = useState(false)
@@ -132,7 +120,6 @@ export default function POSIndex({ products: paginationData, categories, custome
 
             try {
                 localStorage.removeItem('pos_active_cart')
-                localStorage.removeItem('pos_active_customer')
             } catch (e) {}
         }
     }, [edit_order?.id, activeCart, activeCustomer, defaultCustomer])
@@ -192,11 +179,19 @@ export default function POSIndex({ products: paginationData, categories, custome
     // Notification states
     const [notice, setNotice]                     = useState(null)
     const noticeTimeoutRef                        = useRef(null)
+    const [scanFeedback, setScanFeedback]         = useState(null)
+    const scanFeedbackTimeoutRef                  = useRef(null)
 
     const showNotice = (type, text, durationMs = 5000) => {
         if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current)
         setNotice({ type, text })
         noticeTimeoutRef.current = setTimeout(() => setNotice(null), durationMs)
+    }
+
+    const showScanFeedback = (type, text, durationMs = 3500) => {
+        if (scanFeedbackTimeoutRef.current) clearTimeout(scanFeedbackTimeoutRef.current)
+        setScanFeedback({ type, text })
+        scanFeedbackTimeoutRef.current = setTimeout(() => setScanFeedback(null), durationMs)
     }
 
     // ── Products infinite-scroll ───────────────────────────────────────
@@ -205,6 +200,8 @@ export default function POSIndex({ products: paginationData, categories, custome
     const [productSearch, setProductSearch]        = useState({ query: '', category_id: '' })
     const loadMoreRef = useRef(null)
     const searchInputRef = useRef(null)
+    const searchTimerRef = useRef(null)
+    const lastFetchedSearchRef = useRef({ query: '', category_id: '' })
 
     useEffect(() => {
         if (!paginationData) return
@@ -221,11 +218,24 @@ export default function POSIndex({ products: paginationData, categories, custome
 
     useEffect(() => {
         if (isSaving) return
+        if (
+            productSearch.query === lastFetchedSearchRef.current.query &&
+            productSearch.category_id === lastFetchedSearchRef.current.category_id
+        ) {
+            setIsSearching(false)
+            return
+        }
+
         setIsSearching(true)
-        const timer = setTimeout(() => {
+        if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+        searchTimerRef.current = setTimeout(() => {
             if (isSaving) {
                 setIsSearching(false)
                 return
+            }
+            lastFetchedSearchRef.current = {
+                query: productSearch.query,
+                category_id: productSearch.category_id,
             }
             router.get(window.location.pathname, {
                 query: productSearch.query || undefined,
@@ -237,7 +247,9 @@ export default function POSIndex({ products: paginationData, categories, custome
                 onFinish: () => setIsSearching(false),
             })
         }, 300)
-        return () => clearTimeout(timer)
+        return () => {
+            if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+        }
     }, [productSearch.query, productSearch.category_id, isSaving])
 
     useEffect(() => {
@@ -280,14 +292,11 @@ export default function POSIndex({ products: paginationData, categories, custome
     useEffect(() => {
         if (flash?.resumed_cart) {
             const resumedItems = flash.resumed_cart.items || []
-            const resumedCustomer = flash.resumed_cart.customer || null
+            const resumedCustomer = flash.resumed_cart.customer || defaultCustomer
             setCart(resumedItems)
             setSelectedCustomer(resumedCustomer)
             try {
                 localStorage.setItem('pos_active_cart', JSON.stringify(resumedItems))
-                if (resumedCustomer) {
-                    localStorage.setItem('pos_active_customer', JSON.stringify(resumedCustomer))
-                }
             } catch (e) {}
         }
     }, [flash?.resumed_cart])
@@ -347,14 +356,12 @@ export default function POSIndex({ products: paginationData, categories, custome
 
     // ── Ref tracking for instant unmount / navigation persistence ──────
     const cartRef = useRef(cart)
-    const customerRef = useRef(selectedCustomer)
     const syncTimeoutRef = useRef(null)
     const abortControllerRef = useRef(null)
 
     // ── Sync cart to localStorage immediately & to backend with debounce + race protection ──
     useEffect(() => {
         cartRef.current = cart
-        customerRef.current = selectedCustomer
 
         if (!edit_order) {
             try {
@@ -362,14 +369,6 @@ export default function POSIndex({ products: paginationData, categories, custome
                     localStorage.setItem('pos_active_cart', JSON.stringify(cart))
                 } else {
                     localStorage.removeItem('pos_active_cart')
-                }
-            } catch (e) {}
-
-            try {
-                if (selectedCustomer) {
-                    localStorage.setItem('pos_active_customer', JSON.stringify(selectedCustomer))
-                } else {
-                    localStorage.removeItem('pos_active_customer')
                 }
             } catch (e) {}
         }
@@ -386,9 +385,11 @@ export default function POSIndex({ products: paginationData, categories, custome
             }
             abortControllerRef.current = new AbortController()
 
+            const shouldSyncCustomer = (cart && cart.length > 0) || (selectedCustomer && selectedCustomer.id !== defaultCustomer?.id)
+
             axios.post('/pos/sync-cart', {
                 items: cart,
-                customer_id: selectedCustomer?.id || null
+                customer_id: shouldSyncCustomer ? (selectedCustomer?.id || null) : null
             }, {
                 signal: abortControllerRef.current.signal
             }).catch(err => {
@@ -411,9 +412,6 @@ export default function POSIndex({ products: paginationData, categories, custome
             if (!edit_order && cartRef.current && cartRef.current.length > 0) {
                 try {
                     localStorage.setItem('pos_active_cart', JSON.stringify(cartRef.current))
-                    if (customerRef.current) {
-                        localStorage.setItem('pos_active_customer', JSON.stringify(customerRef.current))
-                    }
                 } catch (e) {}
             }
         }
@@ -429,7 +427,7 @@ export default function POSIndex({ products: paginationData, categories, custome
 
     // ── Cart manipulation ──────────────────────────────────────────────
     const addToCart = (product) => {
-        if (isSaving) return
+        if (isSaving || isSavingRef.current) return
         setCart(prev => {
             const existing = prev.find(i => i.id === product.id)
             if (existing) {
@@ -440,6 +438,152 @@ export default function POSIndex({ products: paginationData, categories, custome
         // أرجع الـ focus على حقل البحث فوراً بعد اختيار أي منتج
         setTimeout(() => searchInputRef.current?.focus(), 0)
     }
+
+    // ── Barcode scanner handler (global + search bar + auto exact match) ──
+    const autoMatchTimerRef = useRef(null)
+    const lastAutoHandledRef = useRef({ code: '', at: 0 })
+    const inFlightBarcodeRef = useRef({ code: '', at: 0 })
+
+    const lookupAndAddBarcode = async (rawCode, meta = {}) => {
+        if (isSaving || isSavingRef.current || receipt) return
+
+        const code = normalizeBarcode(rawCode)
+        const fallbackCode = normalizeBarcode(meta.fallbackCode || rawCode)
+        if (!code && !fallbackCode) return
+
+        // Prevent duplicate concurrent lookup when both autoMatch and burst timer fire for the same scan
+        if (
+            !meta.explicitSubmit &&
+            inFlightBarcodeRef.current.code === code &&
+            Date.now() - inFlightBarcodeRef.current.at < 500
+        ) {
+            return
+        }
+        inFlightBarcodeRef.current = { code, at: Date.now() }
+
+        // Stop any pending search debounce so the scan doesn't trigger a redundant Inertia reload
+        if (searchTimerRef.current) {
+            clearTimeout(searchTimerRef.current)
+            searchTimerRef.current = null
+            setIsSearching(false)
+        }
+        if (autoMatchTimerRef.current) {
+            clearTimeout(autoMatchTimerRef.current)
+            autoMatchTimerRef.current = null
+        }
+
+        // Dismiss payment popup automatically if scanning the next customer's item
+        if (changePopup) {
+            if (changePopupTimeoutRef.current) clearTimeout(changePopupTimeoutRef.current)
+            setChangePopup(null)
+        }
+
+        if (meta.fromSearchInput && meta.isScannerBurst) {
+            setProductSearch(prev => (prev.query ? { ...prev, query: '' } : prev))
+        }
+
+        try {
+            const res = await axios.get('/pos/barcode', {
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                params: {
+                    code,
+                    fallback_code: fallbackCode && fallbackCode !== code ? fallbackCode : undefined,
+                },
+            })
+
+            if (res.data?.found && res.data?.product) {
+                lastAutoHandledRef.current = { code, at: Date.now() }
+                addToCart(res.data.product)
+                setProductSearch(prev => (prev.query ? { ...prev, query: '' } : prev))
+                playScanBeep('success')
+                const msg = `تمت إضافة "${res.data.product.name}" (${res.data.product.barcode || code})`
+                showNotice('success', msg, 2500)
+                showScanFeedback('success', msg, 3000)
+            }
+        } catch (err) {
+            const status = err?.response?.status
+            if (meta.silentOnMiss && status === 404) return
+
+            if (!status || (status !== 404 && status !== 422)) {
+                console.error('POS barcode lookup error:', err)
+                const serverErr = status
+                    ? `تعذر التحقق من الباركود (${status})`
+                    : `تعذر الاتصال بالخادم للتحقق من الباركود`
+                playScanBeep('error')
+                showNotice('error', serverErr, 4500)
+                showScanFeedback('error', serverErr, 4500)
+                return
+            }
+
+            const looksLikeCode = /^[A-Za-z0-9\-_.:/\[\]]{4,}$/.test(code) || /^\d{4,}$/.test(code)
+            if (meta.isScannerBurst || !meta.fromSearchInput || looksLikeCode) {
+                if (meta.fromSearchInput && (meta.isScannerBurst || looksLikeCode)) {
+                    setProductSearch(prev => (prev.query ? { ...prev, query: '' } : prev))
+                }
+                playScanBeep('error')
+                const errMsg = `لا يوجد منتج بالباركود: ${code}`
+                showNotice('error', errMsg, 4500)
+                showScanFeedback('error', errMsg, 4500)
+                setTimeout(() => searchInputRef.current?.focus(), 0)
+            }
+        }
+    }
+
+    useBarcodeScanner({
+        enabled: !isSaving && !receipt,
+        searchInputRef,
+        onScan: lookupAndAddBarcode,
+    })
+
+    // Auto-detect exact barcode entered into search input (handles paste, IME, Alt+Numpad, or scanners without Enter)
+    useEffect(() => {
+        if (isSaving || receipt) return
+        const code = normalizeBarcode(productSearch.query)
+        if (!code || code.length < 4) return
+
+        // Avoid double-adding right after keydown scan already handled this code
+        if (
+            lastAutoHandledRef.current.code === code &&
+            Date.now() - lastAutoHandledRef.current.at < 600
+        ) {
+            return
+        }
+
+        const localExact = displayedProducts.find(p => normalizeBarcode(p.barcode) === code)
+        if (localExact && code.length >= 6) {
+            lastAutoHandledRef.current = { code, at: Date.now() }
+            if (searchTimerRef.current) {
+                clearTimeout(searchTimerRef.current)
+                searchTimerRef.current = null
+                setIsSearching(false)
+            }
+            addToCart(localExact)
+            setProductSearch(prev => (prev.query ? { ...prev, query: '' } : prev))
+            playScanBeep('success')
+            const msg = `تمت إضافة "${localExact.name}" (${localExact.barcode || code})`
+            showNotice('success', msg, 2500)
+            showScanFeedback('success', msg, 3000)
+            return
+        }
+
+        if (code.length < 6) return
+
+        if (autoMatchTimerRef.current) clearTimeout(autoMatchTimerRef.current)
+        autoMatchTimerRef.current = setTimeout(() => {
+            lookupAndAddBarcode(code, {
+                fromSearchInput: true,
+                isScannerBurst: false,
+                silentOnMiss: true,
+            })
+        }, 160)
+
+        return () => {
+            if (autoMatchTimerRef.current) clearTimeout(autoMatchTimerRef.current)
+        }
+    }, [productSearch.query, displayedProducts, isSaving, receipt])
 
     const increment = (id) => {
         setCart(prev => prev.map(i => {
@@ -493,7 +637,6 @@ export default function POSIndex({ products: paginationData, categories, custome
         setOrderDate('')
         try {
             localStorage.removeItem('pos_active_cart')
-            localStorage.removeItem('pos_active_customer')
         } catch (e) {}
     }
 
@@ -535,7 +678,6 @@ export default function POSIndex({ products: paginationData, categories, custome
         cartRef.current = [] // مسح الـ ref فوراً عشان handleNavigatingAway ما يرجعش يخزن في localStorage
         try {
             localStorage.removeItem('pos_active_cart')
-            localStorage.removeItem('pos_active_customer')
         } catch (e) {}
 
         router.post(endpoint, submitData, {
@@ -635,7 +777,7 @@ export default function POSIndex({ products: paginationData, categories, custome
     return (
         <div className="h-screen flex flex-col overflow-hidden text-right" style={{ backgroundColor: '#FAF9F6' }} dir="rtl">
             <style dangerouslySetInnerHTML={{__html: `
-                @page { size: 148mm 210mm; margin: 12mm; }
+                @page { size: ${appSettings?.receipt_paper_size === '80mm' ? '80mm 200mm' : (appSettings?.receipt_paper_size === 'A4' ? '210mm 297mm' : '148mm 210mm')}; margin: ${appSettings?.receipt_paper_size === '80mm' ? '2mm 4mm' : (appSettings?.receipt_paper_size === 'A4' ? '14mm' : '12mm')}; }
                 @media print {
                     body * {
                         visibility: hidden;
@@ -816,11 +958,26 @@ export default function POSIndex({ products: paginationData, categories, custome
                     {/* Search + Category Filter */}
                     <div className="px-3 py-2.5 space-y-2 bg-white border-b border-[#EAE8E2] flex-shrink-0">
                         <SearchInput
-                            placeholder="ابحث..."
+                            placeholder="ابحث بالاسم أو امسح الباركود..."
                             value={productSearch.query}
                             onChange={(e) => setProductSearch({ ...productSearch, query: e.target.value })}
                             ref={searchInputRef}
                         />
+                        {scanFeedback && (
+                            <div
+                                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
+                                    scanFeedback.type === 'success'
+                                        ? 'bg-[#EAF6EE] border-[#B7E1C5] text-[#2E5A44]'
+                                        : 'bg-[#FDEEEC] border-[#F5C2C0] text-[#C0392B]'
+                                }`}
+                            >
+                                {scanFeedback.type === 'success'
+                                    ? <Check className="w-3.5 h-3.5 flex-shrink-0" />
+                                    : <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                                }
+                                <span className="truncate">{scanFeedback.text}</span>
+                            </div>
+                        )}
                         <CategoryFilter
                             categories={categories}
                             selected={productSearch.category_id}
@@ -959,9 +1116,11 @@ export default function POSIndex({ products: paginationData, categories, custome
                         <div className="p-8 overflow-y-auto max-h-[70vh] flex-1 text-[#111]" id="print-receipt-area" style={{ fontFamily: "Arial, sans-serif" }}>
 
                             {/* Header Section */}
-                            <div className="text-center font-black text-lg mb-2 text-[#1A2D23] tracking-wide">
-                                معرض الباشا
-                            </div>
+                            {(appSettings?.receipt_banner ?? 'معرض الباشا') && (
+                                <div className="text-center font-black text-lg mb-2 text-[#1A2D23] tracking-wide">
+                                    {appSettings?.receipt_banner ?? 'معرض الباشا'}
+                                </div>
+                            )}
                             <div className="flex justify-between items-start pb-4 mb-4 border-b-2 border-[#1A2D23] text-right">
                                 <div className="space-y-1">
                                     <h2 className="text-xl font-bold text-[#1A2D23]">

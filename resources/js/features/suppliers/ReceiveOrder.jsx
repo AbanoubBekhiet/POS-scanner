@@ -24,6 +24,7 @@ function ProductSearchSelect({ products, value, onChange }) {
 
     const filteredProducts = products.filter(p =>
         p.name.toLowerCase().includes(search.toLowerCase()) ||
+        (p.barcode && p.barcode.toLowerCase().includes(search.toLowerCase())) ||
         (p.unit && p.unit.toLowerCase().includes(search.toLowerCase()))
     )
 
@@ -99,6 +100,11 @@ function ProductSearchSelect({ products, value, onChange }) {
 
                                     {/* Product Details & Stock Badge */}
                                     <div className="flex items-center gap-2 text-[10px] text-[#7C7870] flex-wrap">
+                                        {p.barcode && (
+                                            <span className="bg-[#FAF9F6] px-2 py-0.5 rounded border border-[#EAE8E2] font-mono" dir="ltr">
+                                                {p.barcode}
+                                            </span>
+                                        )}
                                         {p.unit && (
                                             <span className="bg-[#FAF9F6] px-2 py-0.5 rounded border border-[#EAE8E2]">
                                                 الوحدة: <strong className="text-[#2E5A44]">{p.unit}</strong>

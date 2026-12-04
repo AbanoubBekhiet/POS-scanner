@@ -1,12 +1,53 @@
 import { useState, useEffect, useRef } from 'react'
+import axios from 'axios'
 import { router, useForm, usePage } from '@inertiajs/react'
 import AppLayout from '../../shared/layouts/AppLayout'
-import { Button, SearchInput } from '../../shared/components'
+import { Button, SearchInput, BarcodeSvg } from '../../shared/components'
 import ConfirmDialog from '../../shared/components/ConfirmDialog'
 import ProductCard from './components/ProductCard'
 import CategoryFilter from './components/CategoryFilter'
 import ExportModal from './components/ExportModal'
-import { Plus, LayoutGrid, List, Edit2, Trash2, X, Image as ImageIcon, UploadCloud, Info, Download, FileOutput, Eye, EyeOff, AlertTriangle, Truck } from 'lucide-react'
+import BarcodeModal from './components/BarcodeModal'
+import { Plus, LayoutGrid, List, Edit2, Trash2, X, Image as ImageIcon, UploadCloud, Info, Download, FileOutput, Eye, EyeOff, AlertTriangle, Truck, Barcode, Wand2 } from 'lucide-react'
+
+function BarcodeField({ value, error, onChange, onGenerate, generating }) {
+    return (
+        <div className="space-y-2">
+            <div className="flex items-center justify-between">
+                <label className="block text-sm font-semibold" style={{ color: '#5C5950' }}>
+                    الباركود <span className="text-[11px] font-normal text-[#9A978F]">(اختياري — يُنشأ تلقائياً إذا تُرك فارغاً)</span>
+                </label>
+                <button
+                    type="button"
+                    onClick={onGenerate}
+                    disabled={generating}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-[#EEF4F1] text-[#2E5A44] border border-[#ADCBBB] hover:bg-[#D5E6DC] transition-colors disabled:opacity-50"
+                >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>{generating ? 'جاري التوليد...' : 'توليد باركود'}</span>
+                </button>
+            </div>
+            <input
+                type="text"
+                dir="ltr"
+                placeholder="امسح الباركود بالجهاز أو اتركه فارغاً للتوليد التلقائي"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault()
+                }}
+                className="w-full px-4 py-2.5 rounded-xl text-sm font-mono transition-all focus:outline-none text-left"
+                style={{ backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }}
+            />
+            {error && <p className="text-xs text-[#C0392B]">{error}</p>}
+            {value && value.trim() && (
+                <div className="p-2.5 bg-[#FAF9F6] border border-[#EAE8E2] rounded-xl flex justify-center">
+                    <BarcodeSvg code={value.trim()} height={36} className="w-full max-w-[200px]" />
+                </div>
+            )}
+        </div>
+    )
+}
 
 export default function ProductsIndex({ products = { data: [], current_page: 1, next_page: null }, total_count = 0, categories = [], unitsList = [], filters = {} }) {
     const { flash } = usePage().props
@@ -44,6 +85,8 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
     const [importFile, setImportFile] = useState(null)
     const [isExportOpen, setIsExportOpen] = useState(false)
     const [deleteTarget, setDeleteTarget] = useState(null)
+    const [barcodeProduct, setBarcodeProduct] = useState(null)
+    const [generatingBarcode, setGeneratingBarcode] = useState(false)
 
     // Infinite Scroll States
     const [loadedProducts, setLoadedProducts] = useState(products.data || [])
@@ -127,6 +170,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
 
     const { data, setData, post, processing, reset, clearErrors, errors, setError } = useForm({
         name: '',
+        barcode: '',
         price: '',
         cost_price: '',
         stock: '',
@@ -137,6 +181,22 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         image: null,
         _method: 'POST'
     })
+
+    const handleGenerateBarcode = async () => {
+        if (generatingBarcode) return
+        setGeneratingBarcode(true)
+        try {
+            const res = await axios.get('/products/generate-barcode')
+            if (res.data?.barcode) {
+                setData('barcode', res.data.barcode)
+                clearErrors('barcode')
+            }
+        } catch (err) {
+            console.error('Failed to generate barcode', err)
+        } finally {
+            setGeneratingBarcode(false)
+        }
+    }
 
     const handleImageChange = (e) => {
         const file = e.target.files[0]
@@ -155,6 +215,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         reset()
         setData({
             name: '',
+            barcode: '',
             price: '',
             cost_price: '',
             stock: '',
@@ -174,6 +235,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         setEditingProduct(product)
         setData({
             name: product.name,
+            barcode: product.barcode || '',
             price: product.price,
             cost_price: product.cost_price || '',
             stock: product.stock,
@@ -212,6 +274,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         const formData = new FormData()
         formData.append('_method', 'PUT')
         formData.append('name', data.name)
+        formData.append('barcode', data.barcode || '')
         formData.append('price', data.price)
         formData.append('cost_price', data.cost_price || 0)
         formData.append('stock', data.stock)
@@ -262,8 +325,8 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
     }
 
     const downloadProductTemplate = () => {
-        const headers = ['name', 'price', 'cost_price', 'category', 'stock', 'unit', 'number_of_items_in_unit', 'description']
-        const sampleRow = ['منتج تجريبي', '150', '100', 'عام', '50', 'علبة', '12', 'وصف المنتج التجريبي']
+        const headers = ['name', 'barcode', 'price', 'cost_price', 'category', 'stock', 'unit', 'number_of_items_in_unit', 'description']
+        const sampleRow = ['منتج تجريبي', '', '150', '100', 'عام', '50', 'علبة', '12', 'وصف المنتج التجريبي']
         const csvContent = '\uFEFF' + [headers.join(','), sampleRow.join(',')].join('\n')
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
         const url = URL.createObjectURL(blob)
@@ -313,7 +376,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex-1 flex items-center gap-2">
                         <SearchInput
-                            placeholder="البحث عن المنتجات..."
+                            placeholder="البحث عن المنتجات بالاسم أو الباركود..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             className="sm:w-72"
@@ -353,6 +416,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                             <tr className="border-b border-[#EAE8E2]" style={{ backgroundColor: '#FAF9F6' }}>
                                 <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 w-16">#</th>
                                 <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3">المنتج</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden md:table-cell">الباركود</th>
                                 <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden sm:table-cell">القسم</th>
                                 <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden lg:table-cell">المورد</th>
                                 <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3">سعر البيع</th>
@@ -380,6 +444,22 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                             )}
                                             <span className="text-sm font-semibold text-[#1A2D23]">{product.name}</span>
                                         </div>
+                                    </td>
+                                    <td className="px-6 py-4 hidden md:table-cell">
+                                        {product.barcode ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setBarcodeProduct(product)}
+                                                title="عرض وطباعة الباركود"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#EAE8E2] hover:border-[#2E5A44] hover:bg-[#EEF4F1] text-xs font-mono font-bold text-[#1A2D23] transition-colors cursor-pointer"
+                                                dir="ltr"
+                                            >
+                                                <Barcode className="w-3.5 h-3.5 text-[#2E5A44]" />
+                                                <span>{product.barcode}</span>
+                                            </button>
+                                        ) : (
+                                            <span className="text-xs text-[#B8B5AE]">—</span>
+                                        )}
                                     </td>
                                     <td className="px-6 py-4 text-sm text-[#7C7870] hidden sm:table-cell">{product.category_name}</td>
                                     <td className="px-6 py-4 hidden lg:table-cell">
@@ -412,6 +492,15 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                     </td>
                                     <td className="px-6 py-4 text-left">
                                         <div className="flex items-center justify-end gap-2">
+                                            {product.barcode && (
+                                                <button
+                                                    onClick={() => setBarcodeProduct(product)}
+                                                    className="p-1.5 rounded-lg hover:bg-[#EEF4F1] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
+                                                    title="عرض وطباعة الباركود"
+                                                >
+                                                    <Barcode className="w-4 h-4" />
+                                                </button>
+                                            )}
                                             <button
                                                 onClick={() => openEditModal(product)}
                                                 className="p-1.5 rounded-lg hover:bg-[#FAF9F6] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
@@ -432,7 +521,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                             ))}
                             {loadedProducts.length === 0 && (
                                 <tr>
-                                    <td colSpan="5" className="px-6 py-12 text-center text-sm font-semibold text-[#9A978F]">
+                                    <td colSpan={showCostPrice ? 9 : 8} className="px-6 py-12 text-center text-sm font-semibold text-[#9A978F]">
                                         لم يتم العثور على أي منتج مطابق للبحث
                                     </td>
                                 </tr>
@@ -515,6 +604,14 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                 </div>
                             </div>
 
+                            <BarcodeField
+                                value={data.barcode}
+                                error={errors.barcode}
+                                onChange={(val) => setData('barcode', val)}
+                                onGenerate={handleGenerateBarcode}
+                                generating={generatingBarcode}
+                            />
+
                             {/* Price row */}
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
@@ -581,7 +678,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                     className="w-full px-4 py-2.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium resize-none"
                                     style={{ backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }}
                                 />
-                                {errors.description && <p className="text-xs text-[#C0392B] mt-1">{errors.description}</p>}
+                                    {errors.description && <p className="text-xs text-[#C0392B] mt-1">{errors.description}</p>}
                             </div>
 
                             <div className="flex gap-3 pt-2">
@@ -673,6 +770,14 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                     {errors.category_id && <p className="text-xs text-[#C0392B] mt-1">{errors.category_id}</p>}
                                 </div>
                             </div>
+
+                            <BarcodeField
+                                value={data.barcode}
+                                error={errors.barcode}
+                                onChange={(val) => setData('barcode', val)}
+                                onGenerate={handleGenerateBarcode}
+                                generating={generatingBarcode}
+                            />
 
                             {/* Price row */}
                             <div className="grid grid-cols-2 gap-4">
@@ -797,7 +902,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                     يرجى حفظ ملف الإكسل بصيغة <strong>CSV (Comma Delimited)</strong>. أسماء الأعمدة في الصف الأول بالإنجليزية حسب أسماء الجدول في قاعدة البيانات:
                                 </p>
                                 <div className="bg-[#EEF4F1] p-3 rounded-lg border border-[#ADCBBB] text-xs font-mono text-[#2E5A44] text-center select-all block overflow-x-auto whitespace-nowrap dir-ltr">
-                                    name, price, cost_price, category, stock, unit, number_of_items_in_unit, description
+                                    name, barcode, price, cost_price, category, stock, unit, number_of_items_in_unit, description
                                 </div>
                                 <p className="text-[10px] text-[#9A978F]">
                                     * أعمدة "name" و "price" و "category" مطلوبة أساسياً (ويمكن استخدام المسميات بالعربية: الاسم، السعر، التصنيف).
@@ -843,6 +948,13 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                         </form>
                     </div>
                 </div>
+            )}
+
+            {barcodeProduct && (
+                <BarcodeModal
+                    product={barcodeProduct}
+                    onClose={() => setBarcodeProduct(null)}
+                />
             )}
 
             <ConfirmDialog

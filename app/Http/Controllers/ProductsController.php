@@ -10,6 +10,7 @@ use Inertia\Inertia;
 use App\Imports\SimpleArrayImport;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ProductsController extends Controller
 {
@@ -20,9 +21,11 @@ class ProductsController extends Controller
         $query = Product::with(['category', 'media']);
         
         if ($search) {
-            $query->where(function($q) use ($search) {
+            $normalizedSearch = Product::normalizeBarcode($search) ?? $search;
+            $query->where(function($q) use ($search, $normalizedSearch) {
                 $q->where('name', 'like', '%' . $search . '%')
-                  ->orWhere('description', 'like', '%' . $search . '%');
+                  ->orWhere('description', 'like', '%' . $search . '%')
+                  ->orWhere('barcode', 'like', '%' . $normalizedSearch . '%');
             });
         }
         
@@ -67,9 +70,10 @@ class ProductsController extends Controller
             $media = $product->getFirstMedia('products');
             $imageUrl = $media ? route('app-storage.show', ['id' => $media->id, 'filename' => $media->file_name]) : null;
             return [
-                'id'                    => $product->id,
-                'name'                  => $product->name,
-                'price'                 => floatval($product->price),
+                'id'                      => $product->id,
+                'name'                    => $product->name,
+                'barcode'                 => $product->barcode,
+                'price'                   => floatval($product->price),
                 'cost_price'            => floatval($product->cost_price),
                 'description'           => $product->description,
                 'stock'                 => floatval($product->stock),
@@ -101,9 +105,20 @@ class ProductsController extends Controller
         ]);
     }
 
+    public function generateBarcode()
+    {
+        return response()->json([
+            'barcode' => Product::generateUniqueBarcode(),
+        ]);
+    }
+
     public function store(Request $request){
+        $normalizedBarcode = Product::normalizeBarcode($request->input('barcode'));
+        $request->merge(['barcode' => $normalizedBarcode]);
+
         $request->validate([
             'name'                   => 'required|string|max:255',
+            'barcode'                => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')],
             'price'                  => 'required|numeric|min:0',
             'cost_price'             => 'nullable|numeric|min:0',
             'stock'                  => 'required|numeric',
@@ -112,6 +127,8 @@ class ProductsController extends Controller
             'category_id'            => 'required|exists:categories,id',
             'description'            => 'nullable|string',
             'image'                  => 'nullable',
+        ], [
+            'barcode.unique' => 'هذا الباركود مستخدم بالفعل لمنتج آخر!',
         ]);
         
         if ($request->cost_price > 0 && $request->price < $request->cost_price) {
@@ -126,6 +143,7 @@ class ProductsController extends Controller
         }
         $product = Product::create([
             'name'                   => $request->name,
+            'barcode'                => $normalizedBarcode,
             'price'                  => $request->price,
             'cost_price'             => $request->cost_price ?? 0,
             'stock'                  => $request->stock,
@@ -144,8 +162,12 @@ class ProductsController extends Controller
     }
 
     public function update(Request $request, $id){
+        $normalizedBarcode = Product::normalizeBarcode($request->input('barcode'));
+        $request->merge(['barcode' => $normalizedBarcode]);
+
         $request->validate([
             'name'                   => 'required|string|max:255',
+            'barcode'                => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->ignore($id)],
             'price'                  => 'required|numeric|min:0',
             'cost_price'             => 'nullable|numeric|min:0',
             'stock'                  => 'required|numeric',
@@ -154,6 +176,8 @@ class ProductsController extends Controller
             'category_id'            => 'required|exists:categories,id',
             'description'            => 'nullable|string',
             'image'                  => 'nullable',
+        ], [
+            'barcode.unique' => 'هذا الباركود مستخدم بالفعل لمنتج آخر!',
         ]);
 
         if ($request->cost_price > 0 && $request->price < $request->cost_price) {
@@ -165,6 +189,7 @@ class ProductsController extends Controller
         $product = Product::findOrFail($id);
         $product->update([
             'name'                   => $request->name,
+            'barcode'                => $normalizedBarcode ?: ($product->barcode ?: Product::generateUniqueBarcode($product->id)),
             'price'                  => $request->price,
             'cost_price'             => $request->cost_price ?? 0,
             'stock'                  => $request->stock,
@@ -265,6 +290,8 @@ class ProductsController extends Controller
                     $map['number_of_items_in_unit'] = $index;
                 } elseif ($colLower === 'description' || $col === 'الوصف' || $col === 'تفاصيل') {
                     $map['description'] = $index;
+                } elseif ($colLower === 'barcode' || $col === 'الباركود' || $col === 'كود المنتج' || $col === 'باركود') {
+                    $map['barcode'] = $index;
                 }
             }
 
@@ -275,6 +302,9 @@ class ProductsController extends Controller
 
             $imported = 0;
             $skipped  = 0;
+            $seenBarcodes = array_flip(
+                Product::whereNotNull('barcode')->pluck('barcode')->all()
+            );
 
             \Illuminate\Support\Facades\DB::beginTransaction();
             foreach ($rows as $row) {
@@ -293,6 +323,13 @@ class ProductsController extends Controller
                     continue;
                 }
 
+                $rawBarcode = isset($map['barcode']) && isset($row[$map['barcode']]) ? (string) $row[$map['barcode']] : null;
+                $barcode = Product::normalizeBarcode($rawBarcode);
+                if ($barcode !== null && isset($seenBarcodes[$barcode])) {
+                    $skipped++;
+                    continue;
+                }
+
                 $costPrice      = isset($map['cost_price']) && isset($row[$map['cost_price']]) ? floatval(trim($row[$map['cost_price']] ?? '0')) : 0;
                 $stock          = isset($map['stock']) && isset($row[$map['stock']]) ? floatval(trim($row[$map['stock']] ?? '0')) : 0;
                 $unit           = isset($map['unit']) && isset($row[$map['unit']]) ? trim($row[$map['unit']] ?? '') : 'علبة';
@@ -303,8 +340,9 @@ class ProductsController extends Controller
 
                 $category = Category::firstOrCreate(['name' => $categoryName]);
 
-                Product::create([
+                $createdProduct = Product::create([
                     'name'                   => $name,
+                    'barcode'                => $barcode,
                     'price'                  => $price,
                     'cost_price'             => $costPrice,
                     'stock'                  => $stock,
@@ -313,6 +351,10 @@ class ProductsController extends Controller
                     'category_id'            => $category->id,
                     'description'            => $description,
                 ]);
+
+                if ($createdProduct->barcode) {
+                    $seenBarcodes[$createdProduct->barcode] = true;
+                }
 
                 $imported++;
             }

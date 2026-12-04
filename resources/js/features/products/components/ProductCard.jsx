@@ -47,6 +47,11 @@ export default function ProductCard({ product, onAddToCart, onEdit, onDelete }) 
                 <h3 className="text-sm font-bold mt-1 line-clamp-1 transition-colors text-right" style={{ color: '#1A2D23' }}>
                     {product.name}
                 </h3>
+                {product.barcode && (
+                    <p className="text-[11px] font-mono text-[#7C7870] mt-1 text-right" dir="ltr">
+                        {product.barcode}
+                    </p>
+                )}
 
                 {/* Price row */}
                 <div className="flex items-center justify-between mt-3 flex-row-reverse">

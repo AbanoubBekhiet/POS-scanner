@@ -33,6 +33,7 @@ class ProductsExport implements FromCollection, WithHeadings, WithMapping, Shoul
     {
         return [
             'المعرف',
+            'الباركود',
             'الاسم',
             'السعر',
             'سعر التكلفة',
@@ -48,6 +49,7 @@ class ProductsExport implements FromCollection, WithHeadings, WithMapping, Shoul
     {
         return [
             $product->id,
+            $product->barcode,
             $product->name,
             $product->price,
             $product->cost_price,
