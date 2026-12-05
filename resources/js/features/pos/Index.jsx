@@ -5,13 +5,14 @@ import { SearchInput } from '../../shared/components'
 import Cart from './components/Cart'
 import POSProductCard from './components/POSProductCard'
 import CategoryFilter from '../products/components/CategoryFilter'
-import { Minimize2, ArrowLeft, RefreshCw, Printer, X, Check, AlertCircle, ChevronLeft, ChevronRight, FileText, Calendar } from 'lucide-react'
+import { Minimize2, ArrowLeft, RefreshCw, Printer, X, Check, AlertCircle, ChevronLeft, ChevronRight, FileText, Calendar, Clock, UserCheck, Lock } from 'lucide-react'
 import { useBarcodeScanner, playScanBeep, normalizeBarcode } from './hooks/useBarcodeScanner'
 import { buildPrintHTML } from '../orders/components/OrderDetailsModal'
 import { printA5 } from '../../shared/utils/printA5'
 
-export default function POSIndex({ products: paginationData, categories, customers, pendingCarts, activeCart, activeCustomer, defaultCustomerId = null, edit_order, recentOrders = [], completed_order }) {
-    const { flash, appSettings } = usePage().props
+export default function POSIndex({ products: paginationData, categories, customers, pendingCarts, activeCart, activeCustomer, defaultCustomerId = null, activeShift = null, shiftEmployees = [], edit_order, recentOrders = [], completed_order }) {
+    const { flash, appSettings, errors, auth } = usePage().props
+    const isAdmin = auth?.user?.role === 'admin'
 
     const fallbackCustomer = customers?.find(c => c.name === 'بيع يومي') || customers?.[0] || null
     const resolvedDefaultId = defaultCustomerId ?? appSettings?.default_customer_id
@@ -153,28 +154,80 @@ export default function POSIndex({ products: paginationData, categories, custome
     const [receipt, setReceipt]                   = useState(null)
     const [isPrinting, setIsPrinting]             = useState(false)
 
-    // Change/payment popup (shown after completing or closing receipt preview)
-    const [changePopup, setChangePopup]           = useState(null)
-    const [pendingChangePopup, setPendingChangePopup] = useState(null)
-    const changePopupTimeoutRef                   = useRef(null)
+    // POS Shift state
+    const [showOpenShiftModal, setShowOpenShiftModal]   = useState(() => !activeShift)
+    const [showCloseShiftModal, setShowCloseShiftModal] = useState(false)
+    const justClosedShiftRef                            = useRef(false)
+    const [shiftEmployeeId, setShiftEmployeeId]         = useState('')
+    const [openingCash, setOpeningCash]                 = useState('')
+    const [closingCash, setClosingCash]                 = useState('')
+    const [shiftNotes, setShiftNotes]                   = useState('')
+    const [shiftProcessing, setShiftProcessing]         = useState(false)
 
-    const showChangePopupNow = (lines) => {
-        if (!lines || lines.length === 0) return
-        if (changePopupTimeoutRef.current) clearTimeout(changePopupTimeoutRef.current)
-        setChangePopup(lines)
-        changePopupTimeoutRef.current = setTimeout(() => {
-            setChangePopup(null)
-            setTimeout(() => searchInputRef.current?.focus(), 50)
-        }, 10000)
-    }
-
-    const closeReceiptAndShowChange = () => {
-        setReceipt(null)
-        if (pendingChangePopup) {
-            showChangePopupNow(pendingChangePopup)
-            setPendingChangePopup(null)
+    useEffect(() => {
+        if (activeShift) {
+            justClosedShiftRef.current = false
+            setShowOpenShiftModal(false)
+        } else if (justClosedShiftRef.current) {
+            setShowOpenShiftModal(false)
         }
+    }, [activeShift?.id])
+
+    const closeReceiptModal = () => {
+        setReceipt(null)
+        setTimeout(() => searchInputRef.current?.focus(), 50)
     }
+
+    // ── POS Keyboard Shortcuts (Ctrl+Z complete/print, Ctrl+X close receipt) ──
+    const completeOrderTriggerRef = useRef(null)
+    const shortcutHandlersRef = useRef(null)
+    shortcutHandlersRef.current = () => ({
+        receipt,
+        isPrinting,
+        isSaving,
+        showOpenShiftModal,
+        showCloseShiftModal,
+        cartLength: cart.length,
+        handleDirectPrint,
+        closeReceiptModal,
+        triggerCompleteOrder: () => completeOrderTriggerRef.current?.(),
+    })
+
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+            const isZ = e.code === 'KeyZ' || e.key?.toLowerCase() === 'z'
+            const isX = e.code === 'KeyX' || e.key?.toLowerCase() === 'x'
+            if (!isZ && !isX) return
+
+            const state = shortcutHandlersRef.current?.()
+            if (!state) return
+
+            // Receipt preview modal open: Ctrl+Z prints, Ctrl+X closes without printing
+            if (state.receipt) {
+                e.preventDefault()
+                e.stopPropagation()
+                if (isZ && !state.isPrinting) {
+                    state.handleDirectPrint()
+                } else if (isX && !state.isPrinting) {
+                    state.closeReceiptModal()
+                }
+                return
+            }
+
+            // POS main screen: Ctrl+Z completes order
+            if (isZ && !state.isSaving && !state.showOpenShiftModal && !state.showCloseShiftModal) {
+                if (state.cartLength > 0) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    state.triggerCompleteOrder()
+                }
+            }
+        }
+
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+    }, [])
 
     // Notification states
     const [notice, setNotice]                     = useState(null)
@@ -315,42 +368,6 @@ export default function POSIndex({ products: paginationData, categories, custome
             clearCart()
             // Reset idempotency keys بعد نجاح الطلب — جاهز للطلب الجاي
             resetIdempotencyKeys()
-
-            // Build change popup data
-            const salesDelta    = parseFloat(order.sales_delta ?? 0)
-            const netTotal      = parseFloat(order.net_total || order.total_price || 0)
-            const paidAmount    = parseFloat(order.paid_amount || 0)
-            const creditUsed    = parseFloat(order.credit_used || 0)
-            const paymentType   = order.payment_type || ''
-
-            let popupLines = []
-
-            if (order.is_edit && Math.abs(salesDelta) > 0.001) {
-                // This was an order edit — show delta
-                if (salesDelta > 0) {
-                    popupLines.push({ label: 'مبلغ إضافي مطلوب من العميل', amount: salesDelta, color: '#C0392B', emoji: '💳' })
-                } else {
-                    popupLines.push({ label: 'مبلغ يُرجع للعميل', amount: Math.abs(salesDelta), color: '#2E5A44', emoji: '↩️' })
-                }
-            } else if (paymentType === 'كاش') {
-                const toPay = netTotal - creditUsed
-                popupLines.push({ label: 'المطلوب من العميل (كاش)', amount: toPay, color: '#2E5A44', emoji: '💵' })
-                if (creditUsed > 0) {
-                    popupLines.push({ label: 'تم خصمه من رصيد دائن سابق', amount: creditUsed, color: '#5C5950', emoji: '💳' })
-                }
-            } else if (paymentType === 'آجل') {
-                if (paidAmount > 0) {
-                    popupLines.push({ label: 'المبلغ المدفوع نقداً', amount: paidAmount, color: '#2E5A44', emoji: '💵' })
-                }
-                const remainingDebt = netTotal - paidAmount
-                if (remainingDebt > 0.005) {
-                    popupLines.push({ label: 'المتبقي (دين مسجل على العميل)', amount: remainingDebt, color: '#C0392B', emoji: '📋' })
-                }
-            }
-
-            if (popupLines.length > 0) {
-                setPendingChangePopup(popupLines)
-            }
         }
     }, [completed_order, flash?.completed_order, defaultCustomer])
 
@@ -472,12 +489,6 @@ export default function POSIndex({ products: paginationData, categories, custome
             autoMatchTimerRef.current = null
         }
 
-        // Dismiss payment popup automatically if scanning the next customer's item
-        if (changePopup) {
-            if (changePopupTimeoutRef.current) clearTimeout(changePopupTimeoutRef.current)
-            setChangePopup(null)
-        }
-
         if (meta.fromSearchInput && meta.isScannerBurst) {
             setProductSearch(prev => (prev.query ? { ...prev, query: '' } : prev))
         }
@@ -533,14 +544,14 @@ export default function POSIndex({ products: paginationData, categories, custome
     }
 
     useBarcodeScanner({
-        enabled: !isSaving && !receipt,
+        enabled: !isSaving && !receipt && !showOpenShiftModal && !showCloseShiftModal,
         searchInputRef,
         onScan: lookupAndAddBarcode,
     })
 
     // Auto-detect exact barcode entered into search input (handles paste, IME, Alt+Numpad, or scanners without Enter)
     useEffect(() => {
-        if (isSaving || receipt) return
+        if (isSaving || receipt || showOpenShiftModal || showCloseShiftModal) return
         const code = normalizeBarcode(productSearch.query)
         if (!code || code.length < 4) return
 
@@ -642,6 +653,13 @@ export default function POSIndex({ products: paginationData, categories, custome
 
     // ── Complete order (creates order, reduces stock) ─────────────────
     const handleCompleteOrder = (customer, paymentType = 'كاش', paidAmount = 0, selectedOrderDate = null) => {
+        // ── GUARD: منع إتمام أي طلب جديد بدون شفت مفتوح ──
+        if (!edit_order && !activeShift) {
+            showNotice('error', 'يجب فتح شفت باسم الموظف أولاً قبل إتمام أي فاتورة', 4500)
+            setShowOpenShiftModal(true)
+            return
+        }
+
         // ── GUARD: منع أي تكرار بأي شكل ──
         if (cart.length === 0 || isSaving || isSavingRef.current) return
         isSavingRef.current = true  // synchronous lock فوري قبل أي async
@@ -737,7 +755,7 @@ export default function POSIndex({ products: paginationData, categories, custome
             await printA5(html);
         } finally {
             setIsPrinting(false);
-            closeReceiptAndShowChange();
+            closeReceiptModal();
         }
     };
 
@@ -770,7 +788,7 @@ export default function POSIndex({ products: paginationData, categories, custome
             await printA5(html);
         } finally {
             setIsPrinting(false);
-            closeReceiptAndShowChange();
+            closeReceiptModal();
         }
     }
 
@@ -839,6 +857,43 @@ export default function POSIndex({ products: paginationData, categories, custome
                             )}
                         </div>
                     </div>
+
+                    {/* Active Shift Indicator / Open-Close Button */}
+                    {activeShift ? (
+                        <div className="flex items-center gap-2 bg-[#EEF4F1] border border-[#ADCBBB] rounded-xl px-2.5 py-1 flex-shrink-0">
+                            <div className="flex items-center gap-1.5 text-xs">
+                                <span className="w-2 h-2 rounded-full bg-[#2E5A44] animate-pulse flex-shrink-0" />
+                                <UserCheck className="w-3.5 h-3.5 text-[#2E5A44] flex-shrink-0" />
+                                <span className="font-bold text-[#1A2D23] max-w-[140px] truncate" title={`${activeShift.day_label} • ${activeShift.employee_name}`}>
+                                    شفت: {activeShift.employee_name}
+                                </span>
+                                <span className="hidden xl:inline text-[11px] font-semibold text-[#2E5A44]">
+                                    ({activeShift.opened_time} • {activeShift.orders_count ?? 0} فاتورة)
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const expected = Number(activeShift.expected_cash ?? 0)
+                                    setClosingCash(expected.toFixed(2))
+                                    setShiftNotes('')
+                                    setShowCloseShiftModal(true)
+                                }}
+                                className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-[#FDEEEC] text-[#C0392B] border border-[#E8A09A] hover:bg-[#FADBD8] transition-colors cursor-pointer"
+                            >
+                                تقفيل الشفت
+                            </button>
+                        </div>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setShowOpenShiftModal(true)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F5C2C0] bg-[#FDEEEC] text-[#C0392B] hover:bg-[#FADBD8] text-xs font-bold transition-colors flex-shrink-0 cursor-pointer"
+                        >
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>فتح شفت</span>
+                        </button>
+                    )}
 
                     {/* View All Orders Button */}
                     <button
@@ -1047,6 +1102,7 @@ export default function POSIndex({ products: paginationData, categories, custome
                             isSaving={isSaving}
                             edit_order={edit_order}
                             orderDate={orderDate}
+                            completeTriggerRef={completeOrderTriggerRef}
                         />
                     </div>
                 </div>
@@ -1062,40 +1118,6 @@ export default function POSIndex({ products: paginationData, categories, custome
                 </div>
             )}
 
-            {/* ── Change / Payment Popup (10s auto-dismiss) ── */}
-            {changePopup && (
-                <div className="fixed inset-0 z-[110] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-8 flex flex-col items-center gap-5 animate-[zoomIn_0.2s_ease-out]" dir="rtl">
-                        <div className="text-2xl font-black text-[#1A2D23] mb-1">تفاصيل الدفع</div>
-                        {changePopup.map((line, i) => (
-                            <div key={i} className="w-full text-center rounded-2xl py-5 px-4" style={{ backgroundColor: line.color === '#2E5A44' ? '#EAF6EE' : '#FDEEEC', border: `2px solid ${line.color}` }}>
-                                <div className="text-4xl mb-2">{line.emoji}</div>
-                                <div className="text-sm font-bold mb-1" style={{ color: line.color }}>{line.label}</div>
-                                {line.amount !== null ? (
-                                    <div className="text-5xl font-black" style={{ color: line.color }}>
-                                        {line.amount.toFixed(2)} <span className="text-2xl">ج.م</span>
-                                    </div>
-                                ) : (
-                                    <div className="text-3xl font-black" style={{ color: line.color }}>✓</div>
-                                )}
-                            </div>
-                        ))}
-                        <button
-                            onClick={() => {
-                                if (changePopupTimeoutRef.current) clearTimeout(changePopupTimeoutRef.current);
-                                setChangePopup(null);
-                                setTimeout(() => searchInputRef.current?.focus(), 50);
-                            }}
-                            className="w-full py-3 rounded-xl font-bold text-sm text-white transition-all hover:opacity-90 cursor-pointer shadow-md active:scale-95"
-                            style={{ backgroundColor: '#2E5A44' }}
-                        >
-                            إغلاق
-                        </button>
-                        <p className="text-xs text-[#9A978F]">سيُغلق تلقائياً خلال 10 ثواني</p>
-                    </div>
-                </div>
-            )}
-
             {/* ── Receipt Print Modal with Blurred Background ── */}
             {receipt && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1A2D23]/40 backdrop-blur-md p-4 overflow-y-auto">
@@ -1105,7 +1127,7 @@ export default function POSIndex({ products: paginationData, categories, custome
                         <div className="no-print flex items-center justify-between px-6 py-4 bg-[#FAF9F6] border-b border-[#EAE8E2]">
                             <h3 className="text-base font-bold text-[#1A2D23]">معاينة وتفاصيل الفاتورة</h3>
                             <button
-                                onClick={closeReceiptAndShowChange}
+                                onClick={closeReceiptModal}
                                 className="p-1.5 rounded-lg hover:bg-[#EAE8E2] text-[#9A978F] transition-colors cursor-pointer"
                             >
                                 <X className="w-5 h-5" />
@@ -1248,19 +1270,278 @@ export default function POSIndex({ products: paginationData, categories, custome
                                 ) : (
                                     <>
                                         <Printer className="w-4 h-4" />
-                                        طباعة الفاتورة
+                                        <span>طباعة الفاتورة</span>
+                                        <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/20 font-mono" dir="ltr">Ctrl+Z</kbd>
                                     </>
                                 )}
                             </button>
                             <button
-                                onClick={closeReceiptAndShowChange}
+                                onClick={closeReceiptModal}
                                 disabled={isPrinting}
-                                className="flex-1 py-3 rounded-xl font-bold text-sm bg-white border border-[#D6D4CE] text-[#5C5950] hover:bg-[#EAE8E2] transition-all active:scale-95 disabled:opacity-60"
+                                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm bg-white border border-[#D6D4CE] text-[#5C5950] hover:bg-[#EAE8E2] transition-all active:scale-95 disabled:opacity-60"
                             >
-                                إغلاق
+                                <span>إغلاق</span>
+                                <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F3EF] border border-[#D6D4CE] text-[#5C5950] font-mono" dir="ltr">Ctrl+X</kbd>
                             </button>
                         </div>
 
+                    </div>
+                </div>
+            )}
+
+            {/* ── Open Shift Modal ── */}
+            {showOpenShiftModal && !activeShift && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" dir="rtl">
+                    <div className="bg-white rounded-3xl border border-[#EAE8E2] w-full max-w-md p-6 shadow-2xl relative">
+                        <button
+                            type="button"
+                            onClick={() => setShowOpenShiftModal(false)}
+                            className="absolute left-5 top-5 p-2 rounded-xl hover:bg-[#FAF9F6] text-[#9A978F]"
+                            title="إغلاق مؤقت"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+
+                        <div className="flex items-center gap-3 mb-5">
+                            <div className="w-11 h-11 rounded-2xl bg-[#EEF4F1] flex items-center justify-center text-[#2E5A44]">
+                                <UserCheck className="w-6 h-6" />
+                            </div>
+                            <div>
+                                <h3 className="text-base font-bold text-[#1A2D23]">فتح شفت جديد — بداية اليوم</h3>
+                                <p className="text-xs text-[#7C7870] mt-0.5">
+                                    اختر الموظف المسجل لفتح الشفت وربط جميع الفواتير الصادرة به
+                                </p>
+                            </div>
+                        </div>
+
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault()
+                                if (shiftProcessing || !shiftEmployeeId) return
+                                setShiftProcessing(true)
+                                router.post('/pos/shifts/open', {
+                                    employee_id: Number(shiftEmployeeId),
+                                    opening_cash: openingCash || 0,
+                                    notes: shiftNotes,
+                                }, {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        setShowOpenShiftModal(false)
+                                        setShiftEmployeeId('')
+                                        setOpeningCash('')
+                                        setShiftNotes('')
+                                    },
+                                    onFinish: () => setShiftProcessing(false),
+                                })
+                            }}
+                            className="space-y-4"
+                        >
+                            {shiftEmployees.length > 0 ? (
+                                <>
+                                    <div>
+                                        <label className="block text-xs font-bold text-[#5C5950] mb-1.5">الموظف الذي يفتح الشفت</label>
+                                        <select
+                                            required
+                                            autoFocus
+                                            value={shiftEmployeeId}
+                                            onChange={(e) => setShiftEmployeeId(e.target.value)}
+                                            className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border border-[#E2E0DA] bg-[#F4F3EF] text-[#1A2D23] focus:outline-none focus:border-[#2E5A44]"
+                                        >
+                                            <option value="">-- اختر موظفاً --</option>
+                                            {shiftEmployees.map(emp => (
+                                                <option key={emp.id} value={String(emp.id)}>
+                                                    {emp.name}{emp.phone ? ` (${emp.phone})` : ''}
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto mt-2">
+                                            {shiftEmployees.map(emp => {
+                                                const selected = Number(shiftEmployeeId) === Number(emp.id)
+                                                return (
+                                                    <button
+                                                        key={emp.id}
+                                                        type="button"
+                                                        onClick={() => setShiftEmployeeId(String(emp.id))}
+                                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                                                            selected
+                                                                ? 'bg-[#2E5A44] text-white border-[#2E5A44]'
+                                                                : 'bg-[#FAF9F6] text-[#1A2D23] border-[#E2E0DA] hover:bg-[#EEF4F1]'
+                                                        }`}
+                                                    >
+                                                        {emp.name}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+
+                                        {(errors?.employee_id || errors?.employee_name) && (
+                                            <p className="text-xs text-[#C0392B] font-bold mt-1.5">
+                                                {errors.employee_id || errors.employee_name}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-[#5C5950] mb-1">رصيد افتتاحي بالدرج (ج.م — اختياري)</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            value={openingCash}
+                                            onChange={(e) => setOpeningCash(e.target.value)}
+                                            placeholder="0.00"
+                                            className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border border-[#E2E0DA] bg-[#F4F3EF] focus:outline-none focus:border-[#2E5A44]"
+                                        />
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="rounded-2xl border border-[#F2C6C2] bg-[#FDEEEC] p-4 text-center space-y-2">
+                                    <p className="text-xs font-bold text-[#C0392B]">
+                                        لا يوجد موظفون نشطون مسجلون حالياً في النظام. يجب تسجيل وتفعيل موظف واحد على الأقل لفتح الشفت.
+                                    </p>
+                                    {isAdmin && (
+                                        <button
+                                            type="button"
+                                            onClick={() => router.visit('/employees')}
+                                            className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-[#2E5A44] hover:opacity-90 cursor-pointer"
+                                        >
+                                            الذهاب لإدارة الموظفين
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+
+                            <div className="flex gap-3 pt-1">
+                                <button
+                                    type="submit"
+                                    disabled={shiftProcessing || !shiftEmployeeId || shiftEmployees.length === 0}
+                                    className="flex-1 py-3 rounded-xl text-sm font-bold text-white bg-[#2E5A44] hover:opacity-90 disabled:opacity-60 cursor-pointer shadow-md"
+                                >
+                                    {shiftProcessing ? 'جارٍ فتح الشفت...' : 'فتح الشفت وبدء البيع'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => router.visit('/')}
+                                    className="px-4 py-3 rounded-xl text-sm font-bold border border-[#E2E0DA] text-[#5C5950] hover:bg-[#FAF9F6] cursor-pointer"
+                                >
+                                    رجوع
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Close Shift Modal ── */}
+            {showCloseShiftModal && activeShift && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" dir="rtl">
+                    <div className="bg-white rounded-3xl border border-[#EAE8E2] w-full max-w-md p-6 shadow-2xl relative">
+                        <button
+                            type="button"
+                            onClick={() => setShowCloseShiftModal(false)}
+                            className="absolute left-5 top-5 p-2 rounded-xl hover:bg-[#FAF9F6] text-[#9A978F]"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+
+                        <div className="flex items-center gap-3 mb-4">
+                            <div className="w-11 h-11 rounded-2xl bg-[#FDEEEC] flex items-center justify-center text-[#C0392B]">
+                                <Lock className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h3 className="text-base font-bold text-[#1A2D23]">تقفيل الشفت الحالي</h3>
+                                <p className="text-xs text-[#7C7870]">
+                                    {activeShift.day_label} • الموظف: {activeShift.employee_name}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 p-3 rounded-2xl bg-[#FAF9F6] border border-[#EAE8E2] text-center">
+                            <div>
+                                <div className="text-[11px] text-[#9A978F] font-semibold">الفواتير</div>
+                                <div className="text-sm font-black text-[#1A2D23] mt-0.5">{activeShift.orders_count ?? 0}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] text-[#9A978F] font-semibold">مبيعات الكاش</div>
+                                <div className="text-sm font-black text-[#2E5A44] mt-0.5">{Number(activeShift.cash_sales || 0).toFixed(2)}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] text-[#9A978F] font-semibold">مبيعات الآجل</div>
+                                <div className="text-sm font-black text-[#D97706] mt-0.5">{Number(activeShift.credit_sales || 0).toFixed(2)}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] text-[#2E5A44] font-semibold">المتوقع بالدرج</div>
+                                <div className="text-sm font-black text-[#2E5A44] mt-0.5">{Number(activeShift.expected_cash || 0).toFixed(2)}</div>
+                            </div>
+                        </div>
+
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault()
+                                if (shiftProcessing) return
+                                setShiftProcessing(true)
+                                justClosedShiftRef.current = true
+                                router.post(`/pos/shifts/${activeShift.id}/close`, {
+                                    closing_cash: closingCash !== '' ? closingCash : null,
+                                    notes: shiftNotes,
+                                }, {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        setShowCloseShiftModal(false)
+                                        setShowOpenShiftModal(false)
+                                        setClosingCash('')
+                                        setShiftNotes('')
+                                    },
+                                    onError: () => {
+                                        justClosedShiftRef.current = false
+                                    },
+                                    onFinish: () => setShiftProcessing(false),
+                                })
+                            }}
+                            className="space-y-4"
+                        >
+                            <div>
+                                <label className="block text-xs font-bold text-[#5C5950] mb-1">النقدية الفعلية بالدرج عند التقفيل (اختياري)</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={closingCash}
+                                    onChange={(e) => setClosingCash(e.target.value)}
+                                    placeholder="0.00"
+                                    className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold border border-[#E2E0DA] bg-[#F4F3EF] focus:outline-none focus:border-[#C0392B]"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-[#5C5950] mb-1">ملاحظات الشفت (اختياري)</label>
+                                <input
+                                    type="text"
+                                    value={shiftNotes}
+                                    onChange={(e) => setShiftNotes(e.target.value)}
+                                    placeholder="أي ملاحظات عند التقفيل..."
+                                    className="w-full px-3.5 py-2.5 rounded-xl text-sm border border-[#E2E0DA] bg-[#F4F3EF] focus:outline-none focus:border-[#2E5A44]"
+                                />
+                            </div>
+
+                            <div className="flex gap-3 pt-1">
+                                <button
+                                    type="submit"
+                                    disabled={shiftProcessing}
+                                    className="flex-1 py-3 rounded-xl text-sm font-bold text-white bg-[#C0392B] hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                                >
+                                    {shiftProcessing ? 'جارٍ التقفيل...' : 'تأكيد تقفيل الشفت'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCloseShiftModal(false)}
+                                    className="px-5 py-3 rounded-xl text-sm font-bold border border-[#E2E0DA] text-[#5C5950] hover:bg-[#FAF9F6] cursor-pointer"
+                                >
+                                    إلغاء
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

@@ -8,6 +8,7 @@ class Order extends Model
 {
     protected $fillable = [
         'user_id',
+        'shift_id',
         'product_id',
         'total_price',
         'discount',
@@ -26,6 +27,11 @@ class Order extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function shift()
+    {
+        return $this->belongsTo(PosShift::class, 'shift_id');
     }
 
     /**

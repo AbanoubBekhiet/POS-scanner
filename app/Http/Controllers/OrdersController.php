@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\OrderAdjustment;
+use App\Models\PosShift;
 use App\Models\Product;
 use App\Models\CustomerTransaction;
 use Inertia\Inertia;
@@ -16,16 +17,26 @@ class OrdersController extends Controller
 {
     public function index(Request $request)
     {
-        $search = $request->input('search');
+        $search  = $request->input('search');
+        $shiftId = $request->input('shift_id');
 
-        $query = Order::with(['user.profile', 'products', 'returns'])
+        $query = Order::with(['user.profile', 'shift:id,employee_name,opened_at,closed_at,status', 'products', 'returns'])
             ->orderByDesc('id');
+
+        if ($shiftId !== null && $shiftId !== '') {
+            if ($shiftId === 'none') {
+                $query->whereNull('shift_id');
+            } else {
+                $query->where('shift_id', (int) $shiftId);
+            }
+        }
 
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('id', 'like', '%' . $search . '%')
                   ->orWhereHas('user', fn($uq) => $uq->where('name', 'like', '%' . $search . '%'))
-                  ->orWhereHas('products', fn($pq) => $pq->where('name', 'like', '%' . $search . '%'));
+                  ->orWhereHas('products', fn($pq) => $pq->where('name', 'like', '%' . $search . '%'))
+                  ->orWhereHas('shift', fn($sq) => $sq->where('employee_name', 'like', '%' . $search . '%'));
             });
         }
 
@@ -33,14 +44,31 @@ class OrdersController extends Controller
 
         $orders = collect($paginator->items())->map(fn($order) => $this->formatOrder($order, true));
 
+        $shifts = PosShift::withCount('orders')
+            ->orderByDesc('opened_at')
+            ->orderByDesc('id')
+            ->limit(150)
+            ->get()
+            ->map(fn (PosShift $s) => [
+                ...$s->toSummaryArray(false),
+                'orders_count' => $s->orders_count,
+            ]);
+
+        $selectedShift = ($shiftId !== null && $shiftId !== '' && $shiftId !== 'none')
+            ? PosShift::find((int) $shiftId)?->toSummaryArray(true)
+            : null;
+
         return Inertia::render('orders/Index', [
             'orders' => [
                 'data'         => $orders,
                 'next_page'    => $paginator->hasMorePages() ? $paginator->currentPage() + 1 : null,
                 'current_page' => $paginator->currentPage(),
             ],
-            'filters' => [
-                'search' => $search,
+            'shifts'        => $shifts,
+            'selectedShift' => $selectedShift,
+            'filters'       => [
+                'search'   => $search,
+                'shift_id' => $shiftId !== null && $shiftId !== '' ? (string) $shiftId : '',
             ],
         ]);
     }
@@ -50,7 +78,7 @@ class OrdersController extends Controller
      */
     public function show($id)
     {
-        $order = Order::with(['user.profile', 'products', 'returns.product', 'adjustments'])->findOrFail($id);
+        $order = Order::with(['user.profile', 'shift:id,employee_name,opened_at,closed_at,status', 'products', 'returns.product', 'adjustments'])->findOrFail($id);
 
         return response()->json([
             'order' => $this->formatOrder($order, true),
@@ -208,6 +236,7 @@ class OrdersController extends Controller
 
             $order = Order::create([
                 'user_id'     => $request->user_id,
+                'shift_id'    => PosShift::active()?->id,
                 'product_id'  => $request->product_id,
                 'total_price' => $request->total_price,
                 'status'      => 'pending',
@@ -293,6 +322,8 @@ class OrdersController extends Controller
 
     private function formatOrder(Order $order, bool $withProducts = false): array
     {
+        $isAdmin = auth()->user()?->isMainAdmin() ?? false;
+
         $base = [
             'id'               => (string) $order->id,
             'raw_id'           => $order->id,
@@ -306,11 +337,22 @@ class OrdersController extends Controller
             'return_status'    => $order->return_status,
             'payment_type'     => $order->payment_type ?? 'كاش',
             'paid_amount'      => floatval($order->paid_amount ?? 0),
-            'profit'           => floatval($order->profit ?? 0),
             'date'             => $order->created_at ? $order->created_at->locale('ar')->translatedFormat('Y-m-d g:i a') : '—',
             'previous_balance' => floatval($order->previous_balance ?? 0),
             'credit_used'      => floatval($order->credit_used ?? 0),
+            'shift_id'         => $order->shift_id,
+            'shift'            => $order->shift ? [
+                'id'            => $order->shift->id,
+                'day_label'     => $order->shift->dayLabel(),
+                'employee_name' => $order->shift->employee_name,
+                'opened_time'   => $order->shift->opened_at?->locale('ar')->translatedFormat('g:i a'),
+                'status'        => $order->shift->status,
+            ] : null,
         ];
+
+        if ($isAdmin) {
+            $base['profit'] = floatval($order->profit ?? 0);
+        }
 
         if ($withProducts) {
             $returnedMap = $order->returns->groupBy('product_id')->map(fn($r) => $r->sum('quantity'));
@@ -345,13 +387,18 @@ class OrdersController extends Controller
                 : $order->adjustments()->orderBy('adjustment_date')->get();
 
             if ($adjustments->isNotEmpty()) {
-                $base['adjustments'] = $adjustments->map(fn($a) => [
-                    'sales_delta'       => round(floatval($a->sales_delta), 2),
-                    'profit_delta'      => round(floatval($a->profit_delta), 2),
-                    'adjustment_date'   => $a->adjustment_date
-                        ? \Carbon\Carbon::parse($a->adjustment_date)->locale('ar')->translatedFormat('Y-m-d g:i a')
-                        : '—',
-                ])->values()->toArray();
+                $base['adjustments'] = $adjustments->map(function ($a) use ($isAdmin) {
+                    $adj = [
+                        'sales_delta'     => round(floatval($a->sales_delta), 2),
+                        'adjustment_date' => $a->adjustment_date
+                            ? \Carbon\Carbon::parse($a->adjustment_date)->locale('ar')->translatedFormat('Y-m-d g:i a')
+                            : '—',
+                    ];
+                    if ($isAdmin) {
+                        $adj['profit_delta'] = round(floatval($a->profit_delta), 2);
+                    }
+                    return $adj;
+                })->values()->toArray();
             }
         }
 

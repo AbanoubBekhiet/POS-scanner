@@ -1,9 +1,10 @@
 import { useForm, usePage, Link } from '@inertiajs/react'
-import { Leaf, Lock, ArrowLeft } from 'lucide-react'
+import { Leaf, Lock, Phone } from 'lucide-react'
 
 export default function Login() {
     const { errors, flash } = usePage().props
     const { data, setData, post, processing } = useForm({
+        phone: '',
         password: '',
     })
 
@@ -64,9 +65,42 @@ export default function Login() {
                 )}
 
                 {/* Form */}
-                <form onSubmit={handleSubmit} className="space-y-6">
+                <form onSubmit={handleSubmit} className="space-y-5">
                     <div>
-                        <label className="block text-sm font-semibold mb-2" style={{ color: '#5C5950' }}>
+                        <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>
+                            رقم الهاتف (اسم المستخدم)
+                        </label>
+                        <div className="relative">
+                            <input
+                                type="text"
+                                value={data.phone}
+                                onChange={(e) => setData('phone', e.target.value)}
+                                placeholder="مثال: 01012345678 (اختياري للمسؤول الرئيسي)"
+                                dir="ltr"
+                                className="w-full pl-4 pr-12 py-3 rounded-xl text-sm font-bold text-right transition-all duration-200 focus:outline-none"
+                                style={{
+                                    backgroundColor: '#F4F3EF',
+                                    border: '1px solid #E2E0DA',
+                                    color: '#1A2D23',
+                                }}
+                                onFocus={(e) => {
+                                    e.target.style.borderColor = '#2E5A44'
+                                    e.target.style.boxShadow = '0 0 0 3px rgba(46,90,68,0.1)'
+                                }}
+                                onBlur={(e) => {
+                                    e.target.style.borderColor = '#E2E0DA'
+                                    e.target.style.boxShadow = 'none'
+                                }}
+                            />
+                            <Phone
+                                className="absolute right-4 top-1/2 -translate-y-1/2 w-4.5 h-4.5"
+                                style={{ color: '#B8B5AE' }}
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>
                             كلمة المرور للدخول
                         </label>
                         <div className="relative">

@@ -9,11 +9,12 @@ import DiscountModal from './components/DiscountModal'
 import ReturnModal from './components/ReturnModal'
 import ConfirmDialog from '../../shared/components/ConfirmDialog'
 import { printA5 } from '../../shared/utils/printA5'
-import { X, Trash2, ShoppingCart } from 'lucide-react'
+import { X, Trash2, ShoppingCart, UserCheck } from 'lucide-react'
 
 
 export default function OrdersIndex({
     orders = { data: [], current_page: 1, next_page: null },
+    selectedShift = null,
     filters = {},
 }) {
     const { flash, appSettings } = usePage().props
@@ -54,6 +55,7 @@ export default function OrdersIndex({
     }, [flash])
 
     const [search, setSearch] = useState(filters?.search || '')
+    const [selectedShiftId, setSelectedShiftId] = useState(filters?.shift_id || '')
 
     // Infinite Scroll
     const [loadedOrders, setLoadedOrders] = useState(orders.data || [])
@@ -78,7 +80,10 @@ export default function OrdersIndex({
     useEffect(() => {
         const timer = setTimeout(() => {
             if (search !== (filters?.search || '')) {
-                router.get('/orders', { search }, { preserveState: true, replace: true })
+                router.get('/orders', {
+                    search: search || undefined,
+                    shift_id: selectedShiftId || undefined,
+                }, { preserveState: true, replace: true })
             }
         }, 300)
         return () => clearTimeout(timer)
@@ -89,6 +94,7 @@ export default function OrdersIndex({
         setIsLoadingMore(true)
         const queryParams = { page: nextPage }
         if (search) queryParams.search = search
+        if (selectedShiftId) queryParams.shift_id = selectedShiftId
         router.get('/orders', queryParams, { preserveState: true, preserveScroll: true, only: ['orders'] })
     }
 
@@ -99,7 +105,7 @@ export default function OrdersIndex({
         }, { threshold: 0.1 })
         if (loadMoreRef.current) observer.observe(loadMoreRef.current)
         return () => { if (loadMoreRef.current) observer.unobserve(loadMoreRef.current) }
-    }, [nextPage, isLoadingMore, search])
+    }, [nextPage, isLoadingMore, search, selectedShiftId])
 
     // Fetch full order details (products + returns)
     const openDetails = async (order) => {
@@ -184,20 +190,59 @@ export default function OrdersIndex({
                 </button>
             </div>
 
+            {selectedShift && (
+                <div className="mb-5 rounded-2xl p-4 bg-[#EEF4F1] border border-[#ADCBBB] flex flex-wrap items-center justify-between gap-4" dir="rtl">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-white border border-[#ADCBBB] flex items-center justify-center text-[#2E5A44]">
+                            <UserCheck className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <div className="text-sm font-bold text-[#1A2D23] flex items-center gap-2">
+                                <span>{selectedShift.day_label} — {selectedShift.employee_name}</span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    selectedShift.status === 'open' ? 'bg-[#2E5A44] text-white' : 'bg-white text-[#5C5950]'
+                                }`}>
+                                    {selectedShift.status === 'open' ? 'شفت مفتوح' : 'شفت مغلق'}
+                                </span>
+                            </div>
+                            <div className="text-xs text-[#5C5950] mt-0.5">
+                                بدأ: {selectedShift.opened_at} {selectedShift.closed_at ? `• أُغلق: ${selectedShift.closed_at}` : ''}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                        <div><span className="text-[#5C5950]">الفواتير: </span><strong className="text-[#1A2D23]">{selectedShift.orders_count}</strong></div>
+                        <div><span className="text-[#5C5950]">الإجمالي: </span><strong className="text-[#2E5A44]">{Number(selectedShift.total_sales || 0).toFixed(2)} ج.م</strong></div>
+                        <div><span className="text-[#5C5950]">كاش: </span><strong className="text-[#1A2D23]">{Number(selectedShift.cash_sales || 0).toFixed(2)} ج.م</strong></div>
+                        <div><span className="text-[#5C5950]">آجل: </span><strong className="text-[#D97706]">{Number(selectedShift.credit_sales || 0).toFixed(2)} ج.م</strong></div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSelectedShiftId('')
+                                router.get('/orders', { search: search || undefined }, { preserveState: true, replace: true })
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#ADCBBB] text-[#2E5A44] font-bold hover:bg-[#FAF9F6] cursor-pointer"
+                        >
+                            عرض كل الطلبات
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* Table */}
             <div className="rounded-2xl overflow-hidden text-right mb-6" style={{ backgroundColor: '#FFFFFF', border: '1px solid #EAE8E2' }} dir="rtl">
                 <div className="hidden sm:block overflow-x-auto">
                     <table className="w-full text-right">
                         <thead>
                             <tr style={thStyle}>
-                                {['معرف الطلب', 'العميل', 'العناصر', 'الإجمالي', 'التاريخ', 'نوع الدفع', ''].map(h => (
+                                {['معرف الطلب', 'العميل', 'العناصر', 'الإجمالي', 'الشفت', 'التاريخ', 'نوع الدفع', ''].map(h => (
                                     <th key={h} className="text-right text-xs font-semibold uppercase tracking-wider px-6 py-3" style={{ color: '#B8B5AE' }}>{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {loadedOrders.length === 0 ? (
-                                <tr><td colSpan="6" className="px-6 py-12 text-center text-sm font-semibold text-[#9A978F]">لا توجد طلبات مطابقة للبحث</td></tr>
+                                <tr><td colSpan="8" className="px-6 py-12 text-center text-sm font-semibold text-[#9A978F]">لا توجد طلبات مطابقة للبحث</td></tr>
                             ) : (
                                 loadedOrders.map(order => (
                                     <OrderRow

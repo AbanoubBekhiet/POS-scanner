@@ -83,14 +83,14 @@ export default function RecentOrders({ recentOrders = [] }) {
                     <table className="w-full text-right" dir="rtl">
                         <thead>
                             <tr style={{ borderBottom: '1px solid #F4F3EF' }}>
-                                {['معرف الطلب', 'العميل', 'العناصر', 'الإجمالي', 'التاريخ', 'نوع الدفع', ''].map(h => (
+                                {['معرف الطلب', 'العميل', 'العناصر', 'الإجمالي', 'الشفت', 'التاريخ', 'نوع الدفع', ''].map(h => (
                                     <th key={h} className="text-right text-xs font-semibold uppercase tracking-wider px-6 py-3" style={{ color: '#B8B5AE' }}>{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {recentOrders.length === 0 ? (
-                                <tr><td colSpan="7" className="px-6 py-10 text-center text-sm font-semibold" style={{ color: '#9A978F' }}>لا توجد طلبات حتى الآن</td></tr>
+                                <tr><td colSpan="8" className="px-6 py-10 text-center text-sm font-semibold" style={{ color: '#9A978F' }}>لا توجد طلبات حتى الآن</td></tr>
                             ) : recentOrders.map((order) => (
                                 <OrderRow
                                     key={order.raw_id}

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\EmployeePayrollService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -92,6 +93,9 @@ class StatisticsController extends Controller
             \Carbon\Carbon::parse($to)->endOfDay(),
         ])->count();
 
+        $payrollService = app(EmployeePayrollService::class);
+        $currentSalarySummary = $payrollService->getMonthSummary(now()->year, now()->month, true);
+
         $last12Months = [];
         for ($i = 0; $i < 12; $i++) {
             $monthStart = now()->subMonths($i)->startOfMonth();
@@ -100,12 +104,14 @@ class StatisticsController extends Controller
             $profit     = $this->profitInRange($monthStart, $monthEnd);
             $sales      = $this->salesInRange($monthStart, $monthEnd);
             $returns    = $this->returnsInRange($monthStart, $monthEnd);
+            $salaries   = $payrollService->getMonthSummary($monthStart->year, $monthStart->month, $i === 0)['total_monthly_salaries'];
 
             $last12Months[] = [
-                'label'   => $label,
-                'profit'  => $this->fmt($profit),
-                'sales'   => $this->fmt($sales),
-                'returns' => $this->fmt($returns),
+                'label'    => $label,
+                'profit'   => $this->fmt($profit),
+                'sales'    => $this->fmt($sales),
+                'returns'  => $this->fmt($returns),
+                'salaries' => $this->fmt($salaries),
             ];
         }
 
@@ -123,6 +129,17 @@ class StatisticsController extends Controller
                 'profit'   => $this->fmt($monthProfit),
                 'discount' => $this->fmt($monthDiscount),
                 'returns'  => $this->fmt($monthReturns),
+            ],
+            'employees' => [
+                'total_salaries'   => $this->fmt($currentSalarySummary['total_monthly_salaries']),
+                'gross_salaries'   => $this->fmt($currentSalarySummary['gross_monthly_salaries']),
+                'total_deductions' => $this->fmt($currentSalarySummary['total_deductions']),
+                'paid_salaries'    => $this->fmt($currentSalarySummary['paid_salaries']),
+                'unpaid_salaries'  => $this->fmt($currentSalarySummary['unpaid_salaries']),
+                'net_profit_after' => $this->fmt($monthProfit - $currentSalarySummary['total_monthly_salaries']),
+                'total_count'      => $currentSalarySummary['total_employees'],
+                'paid_count'       => $currentSalarySummary['paid_count'],
+                'deductions_count' => $currentSalarySummary['deductions_count'],
             ],
             'last_12_months' => $last12Months,
             'range' => [

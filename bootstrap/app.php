@@ -45,9 +45,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias([
+            'main_admin' => \App\Http\Middleware\EnsureMainAdmin::class,
+        ]);
         $middleware->web(append: [
             HandleInertiaRequests::class,
             \App\Http\Middleware\CheckFirstTimeRegistration::class,
+            \App\Http\Middleware\EnsureActiveAccount::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

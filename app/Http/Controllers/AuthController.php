@@ -21,14 +21,38 @@ class AuthController extends Controller
     
     public function login(Request $request){
         $request->validate([
+            'phone'    => 'nullable|string|max:50',
             'password' => 'required|string',
         ]);
-        $user = User::where('role', 'admin')->first();
-        if($user && Hash::check($request->password, $user->password)){
+
+        $identifier = trim((string) $request->input('phone', ''));
+
+        if ($identifier !== '') {
+            $user = User::whereIn('role', ['admin', 'sub_admin'])
+                ->where(function ($q) use ($identifier) {
+                    $q->where('phone', $identifier)
+                      ->orWhere('email', $identifier);
+                })
+                ->first();
+        } else {
+            $user = User::where('role', 'admin')->first();
+        }
+
+        if ($user && Hash::check($request->password, $user->password)) {
+            if (!$user->is_active) {
+                return redirect()->route('login')
+                    ->withInput($request->only('phone'))
+                    ->with('error', 'هذا الحساب غير فعال حالياً، يرجى مراجعة المسؤول الرئيسي');
+            }
+
             Auth::login($user);
+            $request->session()->regenerate();
             return redirect()->route('dashboard')->with('success', 'تم تسجيل الدخول بنجاح');
         }
-        return redirect()->route('login')->with('error', 'كلمة المرور غير صحيحة');
+
+        return redirect()->route('login')
+            ->withInput($request->only('phone'))
+            ->with('error', $identifier !== '' ? 'رقم الهاتف أو كلمة المرور غير صحيحة' : 'كلمة المرور غير صحيحة');
     }
 
     public function logout(Request $request){

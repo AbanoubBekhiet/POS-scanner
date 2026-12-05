@@ -12,7 +12,8 @@ function safeParseNumber(val) {
 }
 
 export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn }) {
-    const { appSettings } = usePage().props
+    const { appSettings, auth } = usePage().props
+    const isAdmin = auth?.user?.role === 'admin'
     
     // Calculate active products and updated totals based on returns
     const allProducts = order.products || order.items || [];
@@ -88,6 +89,9 @@ export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn
                             <div className="text-xs space-y-1 mt-2 text-[#333]">
                                 <div><strong>رقم الفاتورة:</strong> {order.id || order.order_number}</div>
                                 <div><strong>التاريخ:</strong> {order.date}</div>
+                                {order.shift && (
+                                    <div><strong>الشفت:</strong> {order.shift.day_label} — {order.shift.employee_name}</div>
+                                )}
                                 <div className="flex items-center gap-1 flex-wrap text-sm sm:text-base font-bold text-[#111]">
                                     <strong>العميل:</strong>
                                     <span className="text-base sm:text-lg font-extrabold">{order.customer || order.customer_name || 'عميل نقدي'}</span>
@@ -288,7 +292,7 @@ export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn
                             </div>
                         )}
 
-                        {order.profit !== undefined && (
+                        {isAdmin && order.profit !== undefined && order.profit !== null && (
                             <div className="border-t border-dashed border-[#ccc] pt-2 flex justify-between text-xs text-[#2E5A44] font-bold">
                                 <span>أرباح الطلب (الفوائد)</span>
                                 <span>{parseFloat(order.profit || 0).toFixed(2)} ج.م</span>

@@ -53,7 +53,7 @@ class DashboardController extends Controller
             ]);
 
         // ── Recent orders (last 8) ────────────────────────────────────────────
-        $recentOrders = Order::with(['user.profile', 'products'])
+        $recentOrders = Order::with(['user.profile', 'shift:id,employee_name,opened_at,status', 'products'])
             ->orderByDesc('id')
             ->limit(8)
             ->get()
@@ -74,6 +74,14 @@ class DashboardController extends Controller
                 'date'             => $order->created_at ? $order->created_at->locale('ar')->translatedFormat('Y-m-d g:i a') : '—',
                 'previous_balance' => floatval($order->previous_balance ?? 0),
                 'credit_used'      => floatval($order->credit_used ?? 0),
+                'shift_id'         => $order->shift_id,
+                'shift'            => $order->shift ? [
+                    'id'            => $order->shift->id,
+                    'day_label'     => $order->shift->dayLabel(),
+                    'employee_name' => $order->shift->employee_name,
+                    'opened_time'   => $order->shift->opened_at?->locale('ar')->translatedFormat('g:i a'),
+                    'status'        => $order->shift->status,
+                ] : null,
             ]);
 
         return Inertia::render('dashboard/Index', [

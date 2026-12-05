@@ -36,7 +36,9 @@ export default function Header({ title, subtitle, onMenuClick }) {
                             <p className="text-sm font-semibold leading-tight" style={{ color: '#1A2D23' }}>
                                 {user?.name || 'المستخدم'}
                             </p>
-                            <p className="text-xs" style={{ color: '#9A978F' }}>مسؤول</p>
+                            <p className="text-xs" style={{ color: '#9A978F' }}>
+                                {user?.role === 'sub_admin' ? 'أدمن فرعي' : 'مسؤول رئيسي'}
+                            </p>
                         </div>
                         <div
                             className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold shadow-sm ring-2 ring-white"

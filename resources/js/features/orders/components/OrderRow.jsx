@@ -56,6 +56,20 @@ export default function OrderRow({ order, onDelete, onDetails, onDiscount, onRet
                         )}
                     </div>
                 </td>
+                <td className="px-6 py-4 text-right">
+                    {order.shift ? (
+                        <div>
+                            <span className="inline-block text-xs font-bold px-2.5 py-1 rounded-lg bg-[#EEF4F1] text-[#2E5A44] border border-[#ADCBBB]">
+                                {order.shift.day_label}
+                            </span>
+                            <div className="text-[11px] font-semibold text-[#7C7870] mt-0.5">
+                                {order.shift.employee_name} {order.shift.opened_time ? `• ${order.shift.opened_time}` : ''}
+                            </div>
+                        </div>
+                    ) : (
+                        <span className="text-xs text-[#B8B5AE]">—</span>
+                    )}
+                </td>
                 <td className="px-6 py-4 text-sm text-right" style={{ color: '#B8B5AE' }}>{order.date}</td>
                 <td className="px-6 py-4 text-right">
                     <span className="text-[10px] font-bold px-2 py-1 rounded-lg border" style={{ backgroundColor: paymentBadge.bg, color: paymentBadge.color, borderColor: paymentBadge.border }}>
@@ -63,7 +77,7 @@ export default function OrderRow({ order, onDelete, onDetails, onDiscount, onRet
                     </span>
                 </td>
                 <td className="px-6 py-4 text-left">
-                    <div className="flex items-center gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1 justify-end">
                         <button onClick={onDetails} title="تفاصيل الطلب"
                             className="p-1.5 rounded-lg transition-colors hover:bg-[#EEF4F1]">
                             <Eye className="w-4 h-4" style={{ color: '#2E5A44' }} />
@@ -103,6 +117,11 @@ export default function OrderRow({ order, onDelete, onDetails, onDiscount, onRet
                         <div className="text-right">
                             <p className="text-sm font-semibold" style={{ color: '#3C3A33' }}>{order.customer}</p>
                             <p className="text-xs" style={{ color: '#B8B5AE' }}>{order.id} · {order.date}</p>
+                            {order.shift && (
+                                <p className="text-[11px] font-bold text-[#2E5A44] mt-0.5">
+                                    {order.shift.day_label} ({order.shift.employee_name})
+                                </p>
+                            )}
                         </div>
                     </div>
                     <div className="flex items-center gap-1">

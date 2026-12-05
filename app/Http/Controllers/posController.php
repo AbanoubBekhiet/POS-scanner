@@ -8,7 +8,9 @@ use App\Models\PendingCartItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Category;
+use App\Models\Employee;
 use App\Models\Order;
+use App\Models\PosShift;
 use App\Models\Setting;
 use App\Models\CustomerTransaction;
 use Illuminate\Support\Facades\DB;
@@ -140,17 +142,24 @@ class posController extends Controller
             }
         }
 
+        $activeShift = PosShift::active();
+        $shiftEmployees = Employee::where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'phone']);
+
         return Inertia::render('pos/Index', [
-            'customers'       => $customers,
-            'products'        => $products,
-            'categories'      => $categories,
-            'pendingCarts'    => $pendingCarts,
+            'customers'         => $customers,
+            'products'          => $products,
+            'categories'        => $categories,
+            'pendingCarts'      => $pendingCarts,
             'activeCart'        => $formattedActiveCart,
             'activeCustomer'    => $activeCustomer,
             'defaultCustomerId' => $defaultCustomerId,
+            'activeShift'       => $activeShift ? $activeShift->toSummaryArray(true) : null,
+            'shiftEmployees'    => $shiftEmployees,
             'edit_order'        => $editOrder,
-            'completed_order' => $completedOrder,
-            'recentOrders'   => Order::with('user:id,name')
+            'completed_order'   => $completedOrder,
+            'recentOrders'      => Order::with(['user:id,name', 'shift:id,employee_name,opened_at,status'])
                 ->latest()
                 ->limit(50)
                 ->get()
@@ -161,6 +170,8 @@ class posController extends Controller
                     'payment_type' => $o->payment_type,
                     'created_at'   => $o->created_at?->format('Y-m-d H:i'),
                     'has_returns'  => !empty($o->return_status),
+                    'shift_id'     => $o->shift_id,
+                    'shift_label'  => $o->shift?->dayLabel(),
                 ]),
         ]);
     }
@@ -516,6 +527,12 @@ class posController extends Controller
         $paidAmount = floatval($request->paid_amount ?? 0);
         $createdAt = $request->created_at ? \Carbon\Carbon::parse($request->created_at) : now();
 
+        $activeShift = PosShift::active();
+        if (!$activeShift) {
+            session()->flash('error', 'يجب فتح شفت باسم الموظف أولاً قبل إتمام أي فاتورة.');
+            return redirect()->route('pos');
+        }
+
         // ══════════════════════════════════════════════════════════════════════
         // LAYER 1: Idempotency Key — أقوى ضمان ضد التكرار
         // ══════════════════════════════════════════════════════════════════════
@@ -581,6 +598,7 @@ class posController extends Controller
 
             $order = Order::create([
                 'user_id'          => $request->customer_id,
+                'shift_id'         => $activeShift->id,
                 'product_id'       => $firstProduct['id'],
                 'total_price'      => $request->total_price,
                 'status'           => 'completed',
@@ -1103,8 +1121,10 @@ class posController extends Controller
         $netToPay = $totalPrice - $creditUsed;
 
         $firstItem = $cartItems->first();
+        $activeShiftId = PosShift::active()?->id;
         $savedOrder = Order::create([
             'user_id'          => $customerId,
+            'shift_id'         => $activeShiftId,
             'product_id'       => $firstItem->product_id,
             'total_price'      => $totalPrice,
             'status'           => 'completed',

@@ -13,6 +13,9 @@ use App\Http\Controllers\posController;
 use App\Http\Controllers\SuppliersController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\EmployeesController;
+use App\Http\Controllers\SubAdminsController;
+use App\Http\Controllers\PosShiftController;
 
 
 
@@ -46,6 +49,10 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/pos/pending-carts/{id}', [posController::class, 'deletePendingCart'])->name('pos.delete-pending-cart');
     Route::post('/pos/pending-carts/swap', [posController::class, 'swapCarts'])->name('pos.pending-carts.swap');
     Route::post('/pos/complete-order', [posController::class, 'completeOrder'])->name('pos.complete-order');
+    Route::post('/pos/shifts/open', [PosShiftController::class, 'open'])->name('pos.shifts.open');
+    Route::post('/pos/shifts/{shift}/close', [PosShiftController::class, 'close'])->name('pos.shifts.close');
+    Route::get('/shifts', [PosShiftController::class, 'index'])->name('shifts');
+    Route::get('/shifts/{shift}/orders', [PosShiftController::class, 'orders'])->name('shifts.orders');
     Route::post('/print-receipt', [posController::class, 'printReceipt'])->name('print-receipt');
 
     Route::get('/products', [ProductsController::class, 'index'])->name('products');
@@ -114,9 +121,25 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/reset-products-quantities', [SettingsController::class, 'resetProductsQuantities'])->name('settings.reset-products-quantities');
 
-    Route::get('/statistics', [StatisticsController::class, 'index'])->name('statistics');
-    Route::post('/statistics/verify-admin', [StatisticsController::class, 'verifyAdmin'])->name('statistics.verify-admin');
-    Route::get('/statistics/range', [StatisticsController::class, 'range'])->name('statistics.range');
+    Route::middleware(['main_admin'])->group(function () {
+        Route::get('/statistics', [StatisticsController::class, 'index'])->name('statistics');
+        Route::post('/statistics/verify-admin', [StatisticsController::class, 'verifyAdmin'])->name('statistics.verify-admin');
+        Route::get('/statistics/range', [StatisticsController::class, 'range'])->name('statistics.range');
+
+        Route::get('/employees', [EmployeesController::class, 'index'])->name('employees');
+        Route::post('/employees', [EmployeesController::class, 'store'])->name('employees.store');
+        Route::put('/employees/{employee}', [EmployeesController::class, 'update'])->name('employees.update');
+        Route::delete('/employees/{employee}', [EmployeesController::class, 'destroy'])->name('employees.destroy');
+        Route::patch('/employees/payrolls/{payroll}', [EmployeesController::class, 'updatePayroll'])->name('employees.payrolls.update');
+        Route::post('/employees/{employee}/deductions', [EmployeesController::class, 'storeDeduction'])->name('employees.deductions.store');
+        Route::delete('/employees/deductions/{deduction}', [EmployeesController::class, 'destroyDeduction'])->name('employees.deductions.destroy');
+
+        Route::get('/sub-admins', [SubAdminsController::class, 'index'])->name('sub-admins');
+        Route::post('/sub-admins', [SubAdminsController::class, 'store'])->name('sub-admins.store');
+        Route::put('/sub-admins/{subAdmin}', [SubAdminsController::class, 'update'])->name('sub-admins.update');
+        Route::patch('/sub-admins/{subAdmin}/toggle-status', [SubAdminsController::class, 'toggleStatus'])->name('sub-admins.toggle-status');
+        Route::delete('/sub-admins/{subAdmin}', [SubAdminsController::class, 'destroy'])->name('sub-admins.destroy');
+    });
 });
 
 Route::get('/app-storage/{id}/{filename}', function ($id, $filename) {

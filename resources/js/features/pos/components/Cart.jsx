@@ -20,7 +20,8 @@ export default function Cart({
     setSelectedCustomer,
     isSaving = false,
     edit_order = null,
-    orderDate = ''
+    orderDate = '',
+    completeTriggerRef = null
 }) {
     const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
     
@@ -74,6 +75,10 @@ export default function Cart({
         }
         const paid = paymentType === 'كاش' ? total : parseFloat(paidAmount || '0')
         onCompleteOrder?.(selectedCustomer, paymentType, paid, orderDate || null)
+    }
+
+    if (completeTriggerRef) {
+        completeTriggerRef.current = handleCompleteOrder
     }
 
     return (
@@ -366,7 +371,8 @@ export default function Cart({
                                 }`}
                             >
                                 <CheckCircle className="w-4 h-4" />
-                                {isSaving ? 'جاري التسجيل...' : (edit_order ? 'تحديث الطلب' : (paymentType === 'آجل' ? 'إتمام الطلب (آجل)' : 'إتمام الطلب (كاش)'))}
+                                <span>{isSaving ? 'جاري التسجيل...' : (edit_order ? 'تحديث الطلب' : (paymentType === 'آجل' ? 'إتمام الطلب (آجل)' : 'إتمام الطلب (كاش)'))}</span>
+                                <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/20 font-mono" dir="ltr">Ctrl+Z</kbd>
                             </button>
                             
                             <button

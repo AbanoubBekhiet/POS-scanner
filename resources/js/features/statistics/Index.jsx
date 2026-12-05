@@ -3,7 +3,7 @@ import AppLayout from '../../shared/layouts/AppLayout'
 import {
     Lock, ShieldCheck, X, AlertCircle,
     TrendingUp, ShoppingBag, DollarSign,
-    CalendarDays, BarChart3, Wallet, Tag, RotateCcw,
+    CalendarDays, BarChart3, Wallet, Tag, RotateCcw, Users, CheckCircle,
 } from 'lucide-react'
 
 function StatCard({ title, value, icon: Icon, accent = '#2E5A44', bg = '#EEF4F1' }) {
@@ -182,6 +182,43 @@ export default function StatisticsIndex({ unlocked: _initialUnlocked, stats: _in
                 </div>
             </div>
 
+            {/* مرتبات الموظفين في الشهر */}
+            <div className="mb-8" dir="rtl">
+                <SectionTitle sub={`ملخص رواتب الموظفين لهذا الشهر (${stats?.employees?.total_count ?? 0} موظف)`}>
+                    مرتبات الموظفين والمصاريف الشهرية
+                </SectionTitle>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <StatCard
+                        title="مرتبات الموظفين (الشهر)"
+                        value={stats?.employees?.total_salaries ?? '—'}
+                        icon={Users}
+                        accent="#2E5A44"
+                        bg="#EEF4F1"
+                    />
+                    <StatCard
+                        title="صافي مكسب الشهر (بعد المرتبات)"
+                        value={stats?.employees?.net_profit_after ?? '—'}
+                        icon={Wallet}
+                        accent="#059669"
+                        bg="#D1FAE5"
+                    />
+                    <StatCard
+                        title={`المدفوع من المرتبات (${stats?.employees?.paid_count ?? 0}/${stats?.employees?.total_count ?? 0})`}
+                        value={stats?.employees?.paid_salaries ?? '—'}
+                        icon={CheckCircle}
+                        accent="#0D9488"
+                        bg="#CCFBF1"
+                    />
+                    <StatCard
+                        title="المتبقي غير المدفوع"
+                        value={stats?.employees?.unpaid_salaries ?? '—'}
+                        icon={DollarSign}
+                        accent="#D97706"
+                        bg="#FEF3C7"
+                    />
+                </div>
+            </div>
+
             {/* الأشهر الـ 12 الأخيرة */}
             <div className="mb-8" dir="rtl">
                 <SectionTitle sub="تقرير الأرباح والمبيعات لكل شهر من الأشهر الـ 12 الماضية">الأشهر الـ 12 الأخيرة</SectionTitle>
@@ -193,6 +230,7 @@ export default function StatisticsIndex({ unlocked: _initialUnlocked, stats: _in
                                     <th className="px-6 py-3 text-xs font-bold" style={{ color: '#5C5950', borderBottom: '1px solid #EAE8E2' }}>الشهر</th>
                                     <th className="px-6 py-3 text-xs font-bold" style={{ color: '#5C5950', borderBottom: '1px solid #EAE8E2' }}>المبيعات</th>
                                     <th className="px-6 py-3 text-xs font-bold" style={{ color: '#5C5950', borderBottom: '1px solid #EAE8E2' }}>الأرباح (المكسب)</th>
+                                    <th className="px-6 py-3 text-xs font-bold" style={{ color: '#5C5950', borderBottom: '1px solid #EAE8E2' }}>مرتبات الموظفين</th>
                                     <th className="px-6 py-3 text-xs font-bold" style={{ color: '#5C5950', borderBottom: '1px solid #EAE8E2' }}>المرتجعات</th>
                                 </tr>
                             </thead>
@@ -202,6 +240,7 @@ export default function StatisticsIndex({ unlocked: _initialUnlocked, stats: _in
                                         <td className="px-6 py-4 text-sm font-bold" style={{ color: '#1A2D23' }}>{m.label}</td>
                                         <td className="px-6 py-4 text-sm font-semibold" style={{ color: '#5C5950' }}>{m.sales}</td>
                                         <td className="px-6 py-4 text-sm font-bold text-emerald-600">{m.profit}</td>
+                                        <td className="px-6 py-4 text-sm font-bold text-[#2E5A44]">{m.salaries ?? '—'}</td>
                                         <td className="px-6 py-4 text-sm font-bold text-red-500">{m.returns ?? '—'}</td>
                                     </tr>
                                 ))}

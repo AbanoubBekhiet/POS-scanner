@@ -16,24 +16,32 @@ import {
     Wallet,
     Building2,
     Scale,
+    UserCheck,
+    ShieldCheck,
+    Clock,
 } from 'lucide-react'
 
 const navItems = [
-    { name: 'لوحة التحكم',  icon: LayoutDashboard, href: '/' },
-    { name: 'المنتجات',    icon: Package,         href: '/products' },
-    { name: 'التصنيفات',  icon: Layers,          href: '/categories' },
-    { name: 'الوحدات',    icon: Scale,           href: '/units' },
-    { name: 'العملاء',    icon: Users,           href: '/customers' },
-    { name: 'حسابات العملاء', icon: Wallet,     href: '/customers-accounts' },
-    { name: 'الطلبات',    icon: ClipboardList,   href: '/orders' },
-    { name: 'الموردين',   icon: Truck,           href: '/suppliers' },
-    { name: 'حسابات الموردين', icon: Building2, href: '/suppliers-accounts' },
-    { name: 'الإحصائيات', icon: BarChart3,       href: '/statistics' },
-    { name: 'الإعدادات',  icon: Settings,        href: '/settings' },
+    { name: 'لوحة التحكم',        icon: LayoutDashboard, href: '/' },
+    { name: 'المنتجات',          icon: Package,         href: '/products' },
+    { name: 'التصنيفات',        icon: Layers,          href: '/categories' },
+    { name: 'الوحدات',          icon: Scale,           href: '/units' },
+    { name: 'العملاء',          icon: Users,           href: '/customers' },
+    { name: 'حسابات العملاء',   icon: Wallet,          href: '/customers-accounts' },
+    { name: 'الطلبات',          icon: ClipboardList,   href: '/orders' },
+    { name: 'الشفتات',          icon: Clock,           href: '/shifts' },
+    { name: 'الموردين',         icon: Truck,           href: '/suppliers' },
+    { name: 'حسابات الموردين',  icon: Building2,       href: '/suppliers-accounts' },
+    { name: 'الموظفين',         icon: UserCheck,       href: '/employees',   adminOnly: true },
+    { name: 'المسؤولين الفرعيين', icon: ShieldCheck,   href: '/sub-admins',  adminOnly: true },
+    { name: 'الإحصائيات',       icon: BarChart3,       href: '/statistics',  adminOnly: true },
+    { name: 'الإعدادات',        icon: Settings,        href: '/settings' },
 ]
 
 export default function Sidebar({ collapsed, onToggle }) {
-    const { url } = usePage()
+    const { url, props } = usePage()
+    const isMainAdmin = props?.auth?.user?.role === 'admin'
+    const visibleNavItems = navItems.filter((item) => !item.adminOnly || isMainAdmin)
 
     const isActive = (href) => {
         if (href === '/') return url === '/'
@@ -71,7 +79,7 @@ export default function Sidebar({ collapsed, onToggle }) {
 
             {/* Navigation */}
             <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
-                {navItems.map((item) => {
+                {visibleNavItems.map((item) => {
                     const active = isActive(item.href)
                     return (
                         <Link
