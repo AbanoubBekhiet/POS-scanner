@@ -64,10 +64,11 @@ class SettingsController extends Controller
         $barcodePaperSize = Setting::normalizeBarcodePaperSize(Setting::get('barcode_paper_size', '80mm'));
 
         return Inertia::render('settings/Index', [
-            'customers'      => $customers,
-            'printers'       => $printerData['printers'],
-            'printersSource' => $printerData['source'],
-            'settings'       => [
+            'customers'           => $customers,
+            'printers'            => $printerData['printers'],
+            'printersSource'      => $printerData['source'],
+            'hiddenProductsCount' => \App\Models\Product::hidden()->count(),
+            'settings'            => [
                 'receipt_banner'          => $receiptBanner,
                 'receipt_name'            => $receiptName,
                 'receipt_logo_url'        => $receiptLogoUrl,

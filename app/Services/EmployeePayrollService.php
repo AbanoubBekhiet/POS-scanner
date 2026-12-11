@@ -98,6 +98,7 @@ class EmployeePayrollService
                     'base_salary'   => $employee->salary,
                     'pay_frequency' => $frequency,
                     'is_paid'       => false,
+                    'is_holiday'    => false,
                     'paid_at'       => null,
                     'created_at'    => $now,
                     'updated_at'    => $now,
@@ -136,6 +137,7 @@ class EmployeePayrollService
                 ->where('month', $month)
                 ->where('period_type', $frequency)
                 ->where('is_paid', false)
+                ->where('is_holiday', false)
                 ->update([
                     'base_salary'   => $employee->salary,
                     'pay_frequency' => $frequency,
@@ -150,14 +152,17 @@ class EmployeePayrollService
      */
     public function computeEmployeeMonthStats(Collection $payrolls, Collection $deductions): array
     {
-        $gross      = (float) $payrolls->sum(fn ($p) => (float) $p->base_salary);
-        $paidGross  = (float) $payrolls->where('is_paid', true)->sum(fn ($p) => (float) $p->base_salary);
+        $payablePayrolls = $payrolls->filter(fn ($p) => !(bool) $p->is_holiday);
+        $holidayCount    = $payrolls->filter(fn ($p) => (bool) $p->is_holiday)->count();
+
+        $gross      = (float) $payablePayrolls->sum(fn ($p) => (float) $p->base_salary);
+        $paidGross  = (float) $payablePayrolls->where('is_paid', true)->sum(fn ($p) => (float) $p->base_salary);
         $dedTotal   = (float) $deductions->sum(fn ($d) => max(0.0, (float) $d->amount));
         $netTotal   = max(0.0, $gross - $dedTotal);
         $paidNet    = min($paidGross, $netTotal);
         $unpaidNet  = max(0.0, $netTotal - $paidNet);
-        $totalCount = $payrolls->count();
-        $paidCount  = $payrolls->where('is_paid', true)->count();
+        $totalCount = $payablePayrolls->count();
+        $paidCount  = $payablePayrolls->where('is_paid', true)->count();
 
         return [
             'gross'            => $gross,
@@ -167,6 +172,7 @@ class EmployeePayrollService
             'unpaid_net'       => $unpaidNet,
             'periods_total'    => $totalCount,
             'periods_paid'     => $paidCount,
+            'holidays_count'   => $holidayCount,
             'is_fully_paid'    => $totalCount > 0 && $paidCount === $totalCount,
         ];
     }

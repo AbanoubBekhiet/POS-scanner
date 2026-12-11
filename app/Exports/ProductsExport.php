@@ -20,7 +20,7 @@ class ProductsExport implements FromCollection, WithHeadings, WithMapping, Shoul
 
     public function collection()
     {
-        $query = Product::with('category');
+        $query = Product::visible()->with('category');
         
         if (!empty($this->categoryIds)) {
             $query->whereIn('category_id', $this->categoryIds);

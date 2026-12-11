@@ -11,6 +11,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\OrdersController;
 use App\Http\Controllers\posController;
 use App\Http\Controllers\SuppliersController;
+use App\Http\Controllers\SupplierOrdersController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\EmployeesController;
@@ -56,10 +57,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/print-receipt', [posController::class, 'printReceipt'])->name('print-receipt');
 
     Route::get('/products', [ProductsController::class, 'index'])->name('products');
+    Route::get('/hidden-products', [ProductsController::class, 'hiddenIndex'])->name('products.hidden');
+    Route::patch('/products/{product}/toggle-hidden', [ProductsController::class, 'toggleHidden'])->name('products.toggle-hidden');
     Route::get('/products/generate-barcode', [ProductsController::class, 'generateBarcode'])->name('products.generate-barcode');
     Route::post('/products', [ProductsController::class, 'store'])->name('products.store');
     Route::post('/products/import', [ProductsController::class, 'import'])->name('products.import');
     Route::post('/products/export', [ProductsController::class, 'export'])->name('products.export');
+    Route::get('/products/{product}/supplies', [ProductsController::class, 'supplies'])->name('products.supplies');
     Route::put('/products/{product}', [ProductsController::class, 'update'])->name('products.update');
     Route::delete('/products/{product}', [ProductsController::class, 'destroy'])->name('products.destroy');
     Route::get('/products/filter', [ProductsController::class, 'filter'])->name('products.filter');
@@ -115,6 +119,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/suppliers/{supplier}/account', [SuppliersController::class, 'accountDetails'])->name('suppliers.account');
     Route::post('/suppliers/{supplier}/transaction', [SuppliersController::class, 'addTransaction'])->name('suppliers.transaction');
 
+    Route::get('/supplier-orders', [SupplierOrdersController::class, 'index'])->name('supplier-orders');
+    Route::get('/supplier-orders/{receivedOrder}', [SupplierOrdersController::class, 'show'])->name('supplier-orders.show');
+    Route::delete('/supplier-orders/{receivedOrder}', [SupplierOrdersController::class, 'destroy'])->name('supplier-orders.destroy');
+
 
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
     Route::get('/settings/printers', [SettingsController::class, 'printers'])->name('settings.printers');
@@ -127,6 +135,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/statistics/range', [StatisticsController::class, 'range'])->name('statistics.range');
 
         Route::get('/employees', [EmployeesController::class, 'index'])->name('employees');
+        Route::get('/employees/{employee}', [EmployeesController::class, 'show'])->name('employees.show');
         Route::post('/employees', [EmployeesController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeesController::class, 'update'])->name('employees.update');
         Route::delete('/employees/{employee}', [EmployeesController::class, 'destroy'])->name('employees.destroy');

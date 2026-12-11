@@ -20,13 +20,25 @@ class Product extends Model implements HasMedia
         'unit',
         'number_of_items_in_unit',
         'category_id',
+        'is_hidden',
     ];
 
     protected $casts = [
         'price'      => 'float',
         'cost_price' => 'float',
         'stock'      => 'float',
+        'is_hidden'  => 'boolean',
     ];
+
+    public function scopeVisible($query)
+    {
+        return $query->where('is_hidden', false);
+    }
+
+    public function scopeHidden($query)
+    {
+        return $query->where('is_hidden', true);
+    }
 
     protected static function booted(): void
     {

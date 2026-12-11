@@ -18,6 +18,7 @@ class EmployeePayroll extends Model
         'base_salary',
         'pay_frequency',
         'is_paid',
+        'is_holiday',
         'paid_at',
     ];
 
@@ -30,6 +31,7 @@ class EmployeePayroll extends Model
             'period_date'  => 'date',
             'base_salary'  => 'decimal:2',
             'is_paid'      => 'boolean',
+            'is_holiday'   => 'boolean',
             'paid_at'      => 'datetime',
         ];
     }

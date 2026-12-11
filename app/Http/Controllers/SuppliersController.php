@@ -41,7 +41,8 @@ class SuppliersController extends Controller
             'total_purchased'       => number_format($s->received_orders_sum_total_price ?? 0, 2),
         ]);
 
-        $products = Product::select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
+        $products = Product::visible()
+            ->select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
             ->orderBy('name')
             ->get()
             ->map(fn($p) => [
@@ -232,7 +233,22 @@ class SuppliersController extends Controller
             'balance'      => floatval($s->balance ?? 0),
         ]);
 
-        $products = Product::select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
+        $editOrderModel = session('received_edit_order_id')
+            ? \App\Models\ReceivedOrder::with('items.product')->find(session('received_edit_order_id'))
+            : null;
+
+        $editItemProductIds = $editOrderModel
+            ? $editOrderModel->items->pluck('product_id')->filter()->all()
+            : [];
+
+        $products = Product::query()
+            ->where(function ($q) use ($editItemProductIds) {
+                $q->where('is_hidden', false);
+                if (!empty($editItemProductIds)) {
+                    $q->orWhereIn('id', $editItemProductIds);
+                }
+            })
+            ->select('id', 'name', 'barcode', 'stock', 'price', 'cost_price', 'unit')
             ->orderBy('name')
             ->get()
             ->map(fn($p) => [
@@ -244,10 +260,6 @@ class SuppliersController extends Controller
                 'price'      => floatval($p->price),
                 'cost_price' => floatval($p->cost_price ?? 0),
             ]);
-
-        $editOrderModel = session('received_edit_order_id')
-            ? \App\Models\ReceivedOrder::with('items.product')->find(session('received_edit_order_id'))
-            : null;
 
         $editOrder = $editOrderModel ? [
             'id'              => $editOrderModel->id,

@@ -12,7 +12,10 @@ use Inertia\Inertia;
 
 class EmployeesController extends Controller
 {
-    public function index(Request $request, EmployeePayrollService $payrollService)
+    /**
+     * Resolve month query param into [year, month, daysInMonth, selectedMonth, selectedMonthLabel].
+     */
+    private function resolveMonth(Request $request): array
     {
         $monthParam = (string) $request->input('month', now()->format('Y-m'));
         if (preg_match('/^(\d{4})-(\d{2})$/', $monthParam, $matches)) {
@@ -23,7 +26,22 @@ class EmployeesController extends Controller
             $month = now()->month;
         }
 
-        $daysInMonth = Carbon::create($year, $month, 1)->daysInMonth;
+        $date = Carbon::create($year, $month, 1);
+
+        return [
+            $year,
+            $month,
+            $date->daysInMonth,
+            sprintf('%04d-%02d', $year, $month),
+            $date->locale('ar')->translatedFormat('F Y'),
+        ];
+    }
+
+    public function index(Request $request, EmployeePayrollService $payrollService)
+    {
+        [$year, $month, $daysInMonth, $selectedMonth, $selectedMonthLabel] = $this->resolveMonth($request);
+        $search = trim((string) $request->input('search', ''));
+
         $payrollService->ensureMonthRecords($year, $month);
 
         $payrollsByEmployee = EmployeePayroll::where('year', $year)
@@ -38,9 +56,15 @@ class EmployeesController extends Controller
             ->get()
             ->groupBy('employee_id');
 
-        $employees = Employee::orderByDesc('is_active')
-            ->orderBy('name')
-            ->get()
+        $query = Employee::orderByDesc('is_active')->orderBy('name');
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', '%' . $search . '%')
+                  ->orWhere('phone', 'like', '%' . $search . '%');
+            });
+        }
+
+        $employees = $query->get()
             ->map(function (Employee $emp) use ($payrollsByEmployee, $deductionsByEmployee, $payrollService, $daysInMonth) {
                 $empPayrolls   = $payrollsByEmployee->get($emp->id, collect());
                 $empDeductions = $deductionsByEmployee->get($emp->id, collect());
@@ -56,33 +80,75 @@ class EmployeesController extends Controller
                     'is_active'      => (bool) $emp->is_active,
                     'notes'          => $emp->notes ?? '',
                     'month_stats'    => $monthStats,
-                    'payrolls'       => $empPayrolls->map(fn (EmployeePayroll $p) => [
-                        'id'            => $p->id,
-                        'period_type'   => $p->period_type,
-                        'period_index'  => $p->period_index,
-                        'period_date'   => $p->period_date?->format('Y-m-d'),
-                        'period_label'  => $p->period_label,
-                        'base_salary'   => (float) $p->base_salary,
-                        'is_paid'       => (bool) $p->is_paid,
-                        'paid_at'       => $p->paid_at?->format('Y-m-d'),
-                    ])->values(),
-                    'deductions'     => $empDeductions->map(fn (EmployeeDeduction $d) => [
-                        'id'          => $d->id,
-                        'amount'      => (float) $d->amount,
-                        'note'        => $d->note ?? '',
-                        'deducted_at' => $d->deducted_at?->format('Y-m-d') ?? $d->created_at?->format('Y-m-d'),
-                    ])->values(),
                 ];
-            });
+            })->values();
 
         $summary = $payrollService->getMonthSummary($year, $month, false);
 
         return Inertia::render('employees/Index', [
             'employees'          => $employees,
-            'selectedMonth'      => sprintf('%04d-%02d', $year, $month),
-            'selectedMonthLabel' => Carbon::create($year, $month, 1)->locale('ar')->translatedFormat('F Y'),
+            'selectedMonth'      => $selectedMonth,
+            'selectedMonthLabel' => $selectedMonthLabel,
             'daysInMonth'        => $daysInMonth,
             'summary'            => $summary,
+            'filters'            => [
+                'search' => $search,
+            ],
+        ]);
+    }
+
+    public function show(Request $request, Employee $employee, EmployeePayrollService $payrollService)
+    {
+        [$year, $month, $daysInMonth, $selectedMonth, $selectedMonthLabel] = $this->resolveMonth($request);
+
+        $payrollService->ensureMonthRecords($year, $month);
+
+        $empPayrolls = EmployeePayroll::where('employee_id', $employee->id)
+            ->where('year', $year)
+            ->where('month', $month)
+            ->orderBy('period_index')
+            ->get();
+
+        $empDeductions = EmployeeDeduction::where('employee_id', $employee->id)
+            ->where('year', $year)
+            ->where('month', $month)
+            ->orderBy('id')
+            ->get();
+
+        $monthStats = $payrollService->computeEmployeeMonthStats($empPayrolls, $empDeductions);
+
+        return Inertia::render('employees/Show', [
+            'employee' => [
+                'id'             => $employee->id,
+                'name'           => $employee->name,
+                'phone'          => $employee->phone,
+                'salary'         => (float) $employee->salary,
+                'pay_frequency'  => $employee->pay_frequency,
+                'monthly_salary' => $employee->monthlySalary($daysInMonth),
+                'is_active'      => (bool) $employee->is_active,
+                'notes'          => $employee->notes ?? '',
+                'month_stats'    => $monthStats,
+                'payrolls'       => $empPayrolls->map(fn (EmployeePayroll $p) => [
+                    'id'            => $p->id,
+                    'period_type'   => $p->period_type,
+                    'period_index'  => $p->period_index,
+                    'period_date'   => $p->period_date?->format('Y-m-d'),
+                    'period_label'  => $p->period_label,
+                    'base_salary'   => (float) $p->base_salary,
+                    'is_paid'       => (bool) $p->is_paid,
+                    'is_holiday'    => (bool) $p->is_holiday,
+                    'paid_at'       => $p->paid_at?->format('Y-m-d'),
+                ])->values(),
+                'deductions'     => $empDeductions->map(fn (EmployeeDeduction $d) => [
+                    'id'          => $d->id,
+                    'amount'      => (float) $d->amount,
+                    'note'        => $d->note ?? '',
+                    'deducted_at' => $d->deducted_at?->format('Y-m-d') ?? $d->created_at?->format('Y-m-d'),
+                ])->values(),
+            ],
+            'selectedMonth'      => $selectedMonth,
+            'selectedMonthLabel' => $selectedMonthLabel,
+            'daysInMonth'        => $daysInMonth,
         ]);
     }
 
@@ -150,25 +216,56 @@ class EmployeesController extends Controller
     {
         $employee->delete();
 
-        return redirect()->back()->with('success', 'تم حذف الموظف بنجاح');
+        return redirect()->route('employees')->with('success', 'تم حذف الموظف بنجاح');
     }
 
     public function updatePayroll(Request $request, EmployeePayroll $payroll)
     {
         $request->validate([
-            'is_paid' => 'required|boolean',
+            'is_paid'    => 'nullable|boolean',
+            'is_holiday' => 'nullable|boolean',
         ]);
 
-        $isPaid = $request->boolean('is_paid');
-        $payroll->is_paid = $isPaid;
-        $payroll->paid_at = $isPaid ? ($payroll->paid_at ?? now()) : null;
+        if (!$request->has('is_paid') && !$request->has('is_holiday')) {
+            return redirect()->back();
+        }
+
+        $message = 'تم التحديث بنجاح';
+
+        if ($request->has('is_holiday')) {
+            $isHoliday = $request->boolean('is_holiday');
+            $payroll->is_holiday = $isHoliday;
+            if ($isHoliday) {
+                $payroll->is_paid = false;
+                $payroll->paid_at = null;
+                $message = 'تم تسجيل اليوم كأجازة (بدون قبض)';
+            } else {
+                $message = 'تم إلغاء علامة الأجازة';
+            }
+        }
+
+        if ($request->has('is_paid')) {
+            $isPaid = $request->boolean('is_paid');
+            $payroll->is_paid = $isPaid;
+            if ($isPaid) {
+                $payroll->is_holiday = false;
+                $payroll->paid_at = $payroll->paid_at ?? now();
+                $message = 'تم تسجيل صرف الراتب';
+            } else {
+                $payroll->paid_at = null;
+                if (!$request->has('is_holiday')) {
+                    $message = 'تم إلغاء علامة الصرف';
+                }
+            }
+        }
+
         $payroll->save();
 
         if ($request->expectsJson()) {
             return response()->json(['success' => true]);
         }
 
-        return redirect()->back()->with('success', $isPaid ? 'تم تسجيل صرف الراتب' : 'تم إلغاء علامة الصرف');
+        return redirect()->back()->with('success', $message);
     }
 
     public function storeDeduction(Request $request, Employee $employee)

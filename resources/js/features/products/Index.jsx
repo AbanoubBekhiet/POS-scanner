@@ -8,7 +8,8 @@ import ProductCard from './components/ProductCard'
 import CategoryFilter from './components/CategoryFilter'
 import ExportModal from './components/ExportModal'
 import BarcodeModal from './components/BarcodeModal'
-import { Plus, LayoutGrid, List, Edit2, Trash2, X, Image as ImageIcon, UploadCloud, Info, Download, FileOutput, Eye, EyeOff, AlertTriangle, Truck, Barcode, Wand2 } from 'lucide-react'
+import ProductSuppliesModal from './components/ProductSuppliesModal'
+import { Plus, LayoutGrid, List, Edit2, Trash2, X, Image as ImageIcon, UploadCloud, Info, Download, FileOutput, Eye, EyeOff, AlertTriangle, Truck, Barcode, Wand2, History } from 'lucide-react'
 
 function BarcodeField({ value, error, onChange, onGenerate, generating }) {
     return (
@@ -67,6 +68,11 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
 
     const [search, setSearch] = useState(filters?.search || '')
     const [selectedCategory, setSelectedCategory] = useState(filters?.category_id || 'all')
+    const [stockFilter, setStockFilter] = useState(filters?.stock_filter || 'all')
+
+    useEffect(() => {
+        setStockFilter(filters?.stock_filter || 'all')
+    }, [filters?.stock_filter])
     
     const [showCostPrice, setShowCostPrice] = useState(() => {
         return localStorage.getItem('show_cost_price_products') === 'true'
@@ -85,8 +91,58 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
     const [importFile, setImportFile] = useState(null)
     const [isExportOpen, setIsExportOpen] = useState(false)
     const [deleteTarget, setDeleteTarget] = useState(null)
+    const [hideTarget, setHideTarget] = useState(null)
     const [barcodeProduct, setBarcodeProduct] = useState(null)
     const [generatingBarcode, setGeneratingBarcode] = useState(false)
+    const [suppliesProduct, setSuppliesProduct] = useState(null)
+    const [suppliesMeta, setSuppliesMeta] = useState(null)
+    const [suppliesList, setSuppliesList] = useState([])
+    const [suppliesNextPage, setSuppliesNextPage] = useState(null)
+    const [loadingSupplies, setLoadingSupplies] = useState(false)
+    const [loadingMoreSupplies, setLoadingMoreSupplies] = useState(false)
+
+    const openSuppliesModal = async (product) => {
+        setSuppliesProduct(product)
+        setSuppliesMeta(null)
+        setSuppliesList([])
+        setSuppliesNextPage(null)
+        setLoadingSupplies(true)
+        try {
+            const res = await axios.get(`/products/${product.id}/supplies`, {
+                params: { page: 1 },
+                headers: { Accept: 'application/json' },
+            })
+            setSuppliesMeta({ product: res.data.product, summary: res.data.summary })
+            setSuppliesList(res.data.supplies?.data || [])
+            setSuppliesNextPage(res.data.supplies?.next_page ?? null)
+        } catch {
+            setAlert({ type: 'error', message: 'تعذر تحميل سجل توريدات المنتج' })
+            setSuppliesProduct(null)
+        } finally {
+            setLoadingSupplies(false)
+        }
+    }
+
+    const loadMoreSupplies = async () => {
+        if (!suppliesProduct || !suppliesNextPage || loadingMoreSupplies) return
+        setLoadingMoreSupplies(true)
+        try {
+            const res = await axios.get(`/products/${suppliesProduct.id}/supplies`, {
+                params: { page: suppliesNextPage },
+                headers: { Accept: 'application/json' },
+            })
+            const incoming = res.data.supplies?.data || []
+            setSuppliesList((prev) => {
+                const seen = new Set(prev.map((item) => item.id))
+                return [...prev, ...incoming.filter((item) => !seen.has(item.id))]
+            })
+            setSuppliesNextPage(res.data.supplies?.next_page ?? null)
+        } catch {
+            setAlert({ type: 'error', message: 'تعذر تحميل المزيد من التوريدات' })
+        } finally {
+            setLoadingMoreSupplies(false)
+        }
+    }
 
     // Infinite Scroll States
     const [loadedProducts, setLoadedProducts] = useState(products.data || [])
@@ -109,6 +165,22 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         setIsLoadingMore(false)
     }, [products])
 
+    const handleStockFilterChange = (nextFilter) => {
+        setStockFilter(nextFilter)
+        const queryParams = { page: 1 }
+        if (search) queryParams.search = search
+        if (selectedCategory && selectedCategory !== 'all') {
+            queryParams.category_id = selectedCategory
+        }
+        if (nextFilter && nextFilter !== 'all') {
+            queryParams.stock_filter = nextFilter
+        }
+        router.get('/products', queryParams, {
+            preserveState: true,
+            replace: true,
+        })
+    }
+
     // Backend filtering (resets to page 1)
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -117,6 +189,9 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                 if (search) queryParams.search = search
                 if (selectedCategory && selectedCategory !== 'all') {
                     queryParams.category_id = selectedCategory
+                }
+                if (stockFilter && stockFilter !== 'all') {
+                    queryParams.stock_filter = stockFilter
                 }
                 
                 router.get('/products', queryParams, { 
@@ -137,6 +212,9 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         if (search) queryParams.search = search
         if (selectedCategory && selectedCategory !== 'all') {
             queryParams.category_id = selectedCategory
+        }
+        if (stockFilter && stockFilter !== 'all') {
+            queryParams.stock_filter = stockFilter
         }
 
         router.get('/products', queryParams, {
@@ -166,7 +244,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                 observer.unobserve(loadMoreRef.current)
             }
         }
-    }, [nextPage, isLoadingMore, search, selectedCategory])
+    }, [nextPage, isLoadingMore, search, selectedCategory, stockFilter])
 
     const { data, setData, post, processing, reset, clearErrors, errors, setError } = useForm({
         name: '',
@@ -372,22 +450,51 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                     />
                 </div>
                 
-                {/* Row 2: Search and Actions */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex-1 flex items-center gap-2">
+                {/* Row 2: Search, Stock Filter and Actions */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex-1 flex flex-wrap items-center gap-2">
                         <SearchInput
                             placeholder="البحث عن المنتجات بالاسم أو الباركود..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="sm:w-72"
+                            className="sm:w-64"
                         />
                         <button
                             onClick={toggleCostPrice}
-                            className="p-2.5 rounded-xl border border-[#EAE8E2] text-[#7C7870] hover:bg-[#FAF9F6] transition-colors bg-white flex items-center justify-center shadow-sm"
+                            className="p-2.5 rounded-xl border border-[#EAE8E2] text-[#7C7870] hover:bg-[#FAF9F6] transition-colors bg-white flex items-center justify-center shadow-sm cursor-pointer"
                             title={showCostPrice ? "إخفاء سعر التكلفة" : "إظهار سعر التكلفة"}
                         >
                             {showCostPrice ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
+
+                        {/* Stock Filter */}
+                        <div className="inline-flex items-center p-1 rounded-xl bg-white border border-[#EAE8E2] shadow-sm">
+                            {[
+                                { value: 'all', label: 'الترتيب الطبيعي' },
+                                { value: 'low_stock', label: 'قربت تنفذ' },
+                                { value: 'in_stock', label: 'فيها كميات' },
+                            ].map((opt) => {
+                                const active = stockFilter === opt.value
+                                const activeClasses =
+                                    opt.value === 'low_stock'
+                                        ? 'bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]'
+                                        : 'bg-[#2E5A44] text-white border border-[#2E5A44]'
+                                return (
+                                    <button
+                                        key={opt.value}
+                                        type="button"
+                                        onClick={() => handleStockFilterChange(opt.value)}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                            active
+                                                ? activeClasses
+                                                : 'text-[#5C5950] hover:bg-[#FAF9F6] border border-transparent'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                )
+                            })}
+                        </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -414,106 +521,126 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                     <table className="w-full text-right">
                         <thead>
                             <tr className="border-b border-[#EAE8E2]" style={{ backgroundColor: '#FAF9F6' }}>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 w-16">#</th>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3">المنتج</th>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden md:table-cell">الباركود</th>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden sm:table-cell">القسم</th>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden lg:table-cell">المورد</th>
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3">سعر البيع</th>
-                                {showCostPrice && <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden lg:table-cell">سعر التكلفة</th>}
-                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3 hidden md:table-cell">المخزون</th>
-                                <th className="text-left text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-6 py-3">الخيارات</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 w-12">#</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2">المنتج</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 hidden md:table-cell">الباركود</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 hidden sm:table-cell">القسم</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 hidden lg:table-cell">المورد</th>
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2">سعر البيع</th>
+                                {showCostPrice && <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 hidden lg:table-cell">سعر التكلفة</th>}
+                                <th className="text-right text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2 hidden md:table-cell">المخزون</th>
+                                <th className="text-left text-xs font-semibold text-[#9A978F] uppercase tracking-wider px-4 py-2">الخيارات</th>
                             </tr>
                         </thead>
                         <tbody>
                             {loadedProducts.map((product, index) => (
                                 <tr key={product.id} className="border-b border-[#FAF9F6] hover:bg-[#FAF9F6]/50 transition-colors">
-                                    <td className="px-6 py-4 text-sm font-semibold text-[#7C7870]">{index + 1}</td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
+                                    <td className="px-4 py-1.5 text-xs font-semibold text-[#7C7870]">{index + 1}</td>
+                                    <td className="px-4 py-1.5">
+                                        <div className="flex items-center gap-2.5">
                                             {product.image_url ? (
                                                 <img 
                                                     src={product.image_url} 
                                                     alt={product.name} 
-                                                    className="w-10 h-10 rounded-xl object-cover border border-[#EAE8E2]"
+                                                    className="w-7 h-7 rounded-lg object-cover border border-[#EAE8E2]"
                                                 />
                                             ) : (
-                                                <div className="w-10 h-10 rounded-xl bg-[#EEF4F1] flex items-center justify-center">
-                                                    <ImageIcon className="w-5 h-5 text-[#2E5A44]" />
+                                                <div className="w-7 h-7 rounded-lg bg-[#EEF4F1] flex items-center justify-center flex-shrink-0">
+                                                    <ImageIcon className="w-3.5 h-3.5 text-[#2E5A44]" />
                                                 </div>
                                             )}
-                                            <span className="text-sm font-semibold text-[#1A2D23]">{product.name}</span>
+                                            <span className="text-xs sm:text-sm font-semibold text-[#1A2D23] leading-snug">{product.name}</span>
                                         </div>
                                     </td>
-                                    <td className="px-6 py-4 hidden md:table-cell">
+                                    <td className="px-4 py-1.5 hidden md:table-cell">
                                         {product.barcode ? (
                                             <button
                                                 type="button"
                                                 onClick={() => setBarcodeProduct(product)}
                                                 title="عرض وطباعة الباركود"
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#EAE8E2] hover:border-[#2E5A44] hover:bg-[#EEF4F1] text-xs font-mono font-bold text-[#1A2D23] transition-colors cursor-pointer"
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FAF9F6] border border-[#EAE8E2] hover:border-[#2E5A44] hover:bg-[#EEF4F1] text-[11px] font-mono font-bold text-[#1A2D23] transition-colors cursor-pointer"
                                                 dir="ltr"
                                             >
-                                                <Barcode className="w-3.5 h-3.5 text-[#2E5A44]" />
+                                                <Barcode className="w-3 h-3 text-[#2E5A44]" />
                                                 <span>{product.barcode}</span>
                                             </button>
                                         ) : (
                                             <span className="text-xs text-[#B8B5AE]">—</span>
                                         )}
                                     </td>
-                                    <td className="px-6 py-4 text-sm text-[#7C7870] hidden sm:table-cell">{product.category_name}</td>
-                                    <td className="px-6 py-4 hidden lg:table-cell">
+                                    <td className="px-4 py-1.5 text-xs text-[#7C7870] hidden sm:table-cell">{product.category_name}</td>
+                                    <td className="px-4 py-1.5 hidden lg:table-cell">
                                         {product.supplier_name ? (
-                                            <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
-                                                <Truck className="w-3 h-3" />
+                                            <button
+                                                type="button"
+                                                onClick={() => openSuppliesModal(product)}
+                                                title="عرض سجل التوريدات لهذا المنتج"
+                                                className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full hover:opacity-80 transition-opacity cursor-pointer"
+                                                style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}
+                                            >
+                                                <Truck className="w-2.5 h-2.5" />
                                                 {product.supplier_name}
-                                            </span>
+                                            </button>
                                         ) : (
                                             <span className="text-xs text-[#B8B5AE]">—</span>
                                         )}
                                     </td>
-                                    <td className="px-6 py-4 text-sm font-bold text-[#1A2D23]">{product.price.toFixed(2)}</td>
+                                    <td className="px-4 py-1.5 text-xs sm:text-sm font-bold text-[#1A2D23]">{product.price.toFixed(2)}</td>
                                     {showCostPrice && (
-                                        <td className="px-6 py-4 hidden lg:table-cell">
+                                        <td className="px-4 py-1.5 hidden lg:table-cell">
                                             {product.cost_price > 0
-                                                ? <span className="text-xs font-bold px-2 py-1 rounded-full" style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}>{product.cost_price.toFixed(2)} ج.م</span>
+                                                ? <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}>{product.cost_price.toFixed(2)} ج.م</span>
                                                 : <span className="text-xs text-[#B8B5AE]">—</span>
                                             }
                                         </td>
                                     )}
-                                    <td className="px-6 py-4 text-sm text-[#7C7870] hidden md:table-cell">
-                                        {product.stock === 0 ? (
-                                            <span className="text-[#C0392B] font-semibold">نفذت الكمية</span>
+                                    <td className="px-4 py-1.5 text-xs text-[#7C7870] hidden md:table-cell">
+                                        {product.stock <= 0 ? (
+                                            <span className="text-[#C0392B] font-semibold">نفذت الكمية ({Number(product.stock).toLocaleString('en-US')})</span>
                                         ) : product.stock <= 5 ? (
                                             <span className="text-[#D4A017] font-semibold">مخزون منخفض ({Number(product.stock).toLocaleString('en-US')} {product.unit})</span>
                                         ) : (
                                             <span>{Number(product.stock).toLocaleString('en-US')} {product.unit}</span>
                                         )}
                                     </td>
-                                    <td className="px-6 py-4 text-left">
-                                        <div className="flex items-center justify-end gap-2">
+                                    <td className="px-4 py-1.5 text-left">
+                                        <div className="flex items-center justify-end gap-1">
                                             {product.barcode && (
                                                 <button
                                                     onClick={() => setBarcodeProduct(product)}
-                                                    className="p-1.5 rounded-lg hover:bg-[#EEF4F1] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
+                                                    className="p-1 rounded-lg hover:bg-[#EEF4F1] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
                                                     title="عرض وطباعة الباركود"
                                                 >
-                                                    <Barcode className="w-4 h-4" />
+                                                    <Barcode className="w-3.5 h-3.5" />
                                                 </button>
                                             )}
                                             <button
+                                                onClick={() => openSuppliesModal(product)}
+                                                className="p-1 rounded-lg hover:bg-[#EFF6FF] text-[#7C7870] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+                                                title="سجل التوريدات"
+                                            >
+                                                <History className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
                                                 onClick={() => openEditModal(product)}
-                                                className="p-1.5 rounded-lg hover:bg-[#FAF9F6] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
+                                                className="p-1 rounded-lg hover:bg-[#FAF9F6] text-[#7C7870] hover:text-[#2E5A44] transition-colors"
                                                 title="تعديل"
                                             >
-                                                <Edit2 className="w-4 h-4" />
+                                                <Edit2 className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                                onClick={() => setHideTarget(product)}
+                                                className="p-1 rounded-lg hover:bg-[#FEF3C7] text-[#7C7870] hover:text-[#B45309] transition-colors cursor-pointer"
+                                                title="إخفاء المنتج (نقله للمنتجات المخفية)"
+                                            >
+                                                <EyeOff className="w-3.5 h-3.5" />
                                             </button>
                                             <button
                                                 onClick={() => handleDelete(product)}
-                                                className="p-1.5 rounded-lg hover:bg-[#FAF9F6] text-[#7C7870] hover:text-[#C0392B] transition-colors"
+                                                className="p-1 rounded-lg hover:bg-[#FAF9F6] text-[#7C7870] hover:text-[#C0392B] transition-colors"
                                                 title="حذف"
                                             >
-                                                <Trash2 className="w-4 h-4" />
+                                                <Trash2 className="w-3.5 h-3.5" />
                                             </button>
                                         </div>
                                     </td>
@@ -956,6 +1083,38 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                     onClose={() => setBarcodeProduct(null)}
                 />
             )}
+
+            {suppliesProduct && (
+                <ProductSuppliesModal
+                    meta={suppliesMeta}
+                    supplies={suppliesList}
+                    nextPage={suppliesNextPage}
+                    loading={loadingSupplies}
+                    loadingMore={loadingMoreSupplies}
+                    onLoadMore={loadMoreSupplies}
+                    productName={suppliesProduct.name}
+                    onClose={() => {
+                        setSuppliesProduct(null)
+                        setSuppliesMeta(null)
+                        setSuppliesList([])
+                        setSuppliesNextPage(null)
+                    }}
+                />
+            )}
+
+            <ConfirmDialog
+                open={hideTarget !== null}
+                title="إخفاء المنتج"
+                message={`هل تريد إخفاء المنتج "${hideTarget?.name}"؟ لن يظهر في شاشة المبيعات (POS) أو المنتجات المستوردة أو قائمة المنتجات، ولكن سيبقى محفوظاً في الفواتير السابقة ويمكنك إظهاره لاحقاً من صفحة المنتجات المخفية.`}
+                confirmLabel="إخفاء المنتج"
+                onConfirm={() => {
+                    if (hideTarget) {
+                        router.patch(`/products/${hideTarget.id}/toggle-hidden`, {}, { preserveScroll: true })
+                        setHideTarget(null)
+                    }
+                }}
+                onCancel={() => setHideTarget(null)}
+            />
 
             <ConfirmDialog
                 open={deleteTarget !== null}

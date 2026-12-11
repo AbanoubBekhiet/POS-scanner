@@ -31,7 +31,7 @@ class posController extends Controller
             ]);
         $categories = Category::all();
 
-        $productQuery = Product::with(['category', 'media']);
+        $productQuery = Product::visible()->with(['category', 'media']);
 
         if ($request->filled('query')) {
             $q = trim((string) $request->input('query'));
@@ -218,7 +218,7 @@ class posController extends Controller
 
         $product = null;
         foreach ($candidates as $candidate) {
-            $product = Product::with(['category', 'media'])->where('barcode', $candidate)->first();
+            $product = Product::visible()->with(['category', 'media'])->where('barcode', $candidate)->first();
             if ($product) {
                 break;
             }

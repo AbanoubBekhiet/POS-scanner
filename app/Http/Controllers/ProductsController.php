@@ -14,101 +14,210 @@ use Illuminate\Validation\Rule;
 
 class ProductsController extends Controller
 {
-    public function index(Request $request){
-        $search = $request->input('search');
-        $categoryId = $request->input('category_id');
-        
-        $query = Product::with(['category', 'media']);
-        
+    /**
+     * Build paginated product listing data shared between visible and hidden product pages.
+     */
+    private function buildProductsListing(Request $request, bool $onlyHidden = false): array
+    {
+        $search      = $request->input('search');
+        $categoryId  = $request->input('category_id');
+        $stockFilter = (string) $request->input('stock_filter', 'all');
+        if (!in_array($stockFilter, ['all', 'low_stock', 'in_stock'], true)) {
+            $stockFilter = 'all';
+        }
+
+        $query = ($onlyHidden ? Product::hidden() : Product::visible())
+            ->with(['category', 'media']);
+
         if ($search) {
             $normalizedSearch = Product::normalizeBarcode($search) ?? $search;
-            $query->where(function($q) use ($search, $normalizedSearch) {
+            $query->where(function ($q) use ($search, $normalizedSearch) {
                 $q->where('name', 'like', '%' . $search . '%')
                   ->orWhere('description', 'like', '%' . $search . '%')
                   ->orWhere('barcode', 'like', '%' . $normalizedSearch . '%');
             });
         }
-        
+
         if ($categoryId && $categoryId !== 'all') {
             $query->where('category_id', $categoryId);
         }
-        
-        $paginator = $query->latest()->simplePaginate(18);
-        
-        // جلب آخر مورد لكل منتج
+
+        if (!$onlyHidden && $stockFilter === 'low_stock') {
+            $query->where('stock', '<=', 5)
+                  ->orderBy('stock', 'asc')
+                  ->orderByDesc('id');
+        } elseif (!$onlyHidden && $stockFilter === 'in_stock') {
+            $query->where('stock', '>', 0)
+                  ->orderByDesc('stock')
+                  ->orderByDesc('id');
+        } else {
+            $query->latest();
+        }
+
+        $paginator  = $query->simplePaginate(25);
+        $productIds = collect($paginator->items())->pluck('id')->all();
+
+        // جلب آخر مورد لكل منتج (بحسب أحدث تاريخ ورقم طلب)
         try {
-            // في وضع NativePHP نستخدم الـ connection المخصص، وإلا نقرأ من database.sqlite الحالي
-            if (env('NATIVEPHP_RUNNING')) {
-                $dbConn = DB::connection('nativephp');
-            } else {
-                // في وضع dev: نحاول نقرأ من nativephp.sqlite مباشرة
-                $nativePath = base_path('database/nativephp.sqlite');
-                if (file_exists($nativePath)) {
-                    config(['database.connections.nativephp_fallback' => [
-                        'driver'   => 'sqlite',
-                        'database' => $nativePath,
-                        'prefix'   => '',
-                    ]]);
-                    $dbConn = DB::connection('nativephp_fallback');
-                } else {
-                    $dbConn = DB::connection();
-                }
-            }
-            $supplierMap = $dbConn->table('received_order_items as roi')
-                ->join('received_orders as ro', 'ro.id', '=', 'roi.received_order_id')
-                ->join('suppliers as s', 's.id', '=', 'ro.supplier_id')
-                ->select('roi.product_id', 's.name as supplier_name')
-                ->orderByDesc('ro.created_at')
-                ->get()
-                ->unique('product_id')
-                ->pluck('supplier_name', 'product_id');
+            $supplierMap = empty($productIds)
+                ? collect()
+                : DB::table('received_order_items as roi')
+                    ->join('received_orders as ro', 'ro.id', '=', 'roi.received_order_id')
+                    ->join('suppliers as s', 's.id', '=', 'ro.supplier_id')
+                    ->whereIn('roi.product_id', $productIds)
+                    ->select('roi.product_id', 's.name as supplier_name')
+                    ->orderByDesc('ro.created_at')
+                    ->orderByDesc('ro.id')
+                    ->get()
+                    ->unique('product_id')
+                    ->pluck('supplier_name', 'product_id');
         } catch (\Exception $e) {
             $supplierMap = collect();
         }
 
-        $products = collect($paginator->items())->map(function($product) use ($supplierMap) {
-            $media = $product->getFirstMedia('products');
+        $products = collect($paginator->items())->map(function ($product) use ($supplierMap) {
+            $media    = $product->getFirstMedia('products');
             $imageUrl = $media ? route('app-storage.show', ['id' => $media->id, 'filename' => $media->file_name]) : null;
+
             return [
                 'id'                      => $product->id,
                 'name'                    => $product->name,
                 'barcode'                 => $product->barcode,
                 'price'                   => floatval($product->price),
-                'cost_price'            => floatval($product->cost_price),
-                'description'           => $product->description,
-                'stock'                 => floatval($product->stock),
-                'unit'                  => $product->unit,
+                'cost_price'              => floatval($product->cost_price),
+                'description'             => $product->description,
+                'stock'                   => floatval($product->stock),
+                'unit'                    => $product->unit,
                 'number_of_items_in_unit' => intval($product->number_of_items_in_unit),
-                'category_id'           => $product->category_id,
-                'category_name'         => $product->category ? $product->category->name : 'بدون قسم',
-                'image_url'             => $imageUrl,
-                'supplier_name'         => $supplierMap->get($product->id) ?? null,
+                'category_id'             => $product->category_id,
+                'category_name'           => $product->category ? $product->category->name : 'بدون قسم',
+                'image_url'               => $imageUrl,
+                'supplier_name'           => $supplierMap->get($product->id) ?? null,
+                'is_hidden'               => (bool) $product->is_hidden,
             ];
         });
-        
-        $categories = Category::all(['id', 'name']);
-        $unitsList  = \App\Models\Unit::pluck('name')->toArray();
 
-        return Inertia::render('products/Index', [
+        return [
             'products' => [
                 'data'         => $products,
                 'next_page'    => $paginator->hasMorePages() ? $paginator->currentPage() + 1 : null,
                 'current_page' => $paginator->currentPage(),
             ],
-            'total_count' => Product::count(),
-            'categories'  => $categories,
-            'unitsList'   => $unitsList,
+            'total_count' => $onlyHidden ? Product::hidden()->count() : Product::visible()->count(),
+            'categories'  => Category::all(['id', 'name']),
+            'unitsList'   => \App\Models\Unit::pluck('name')->toArray(),
             'filters'     => [
-                'search'      => $search,
-                'category_id' => $categoryId
-            ]
-        ]);
+                'search'       => $search,
+                'category_id'  => $categoryId,
+                'stock_filter' => $stockFilter,
+            ],
+        ];
+    }
+
+    public function index(Request $request)
+    {
+        return Inertia::render('products/Index', $this->buildProductsListing($request, false));
+    }
+
+    public function hiddenIndex(Request $request)
+    {
+        return Inertia::render('products/Hidden', $this->buildProductsListing($request, true));
+    }
+
+    public function toggleHidden(Product $product)
+    {
+        $product->is_hidden = !$product->is_hidden;
+        $product->save();
+
+        $msg = $product->is_hidden
+            ? "تم إخفاء المنتج \"{$product->name}\" ونقله إلى صفحة المنتجات المخفية."
+            : "تم إظهار المنتج \"{$product->name}\" وإعادته إلى قائمة المنتجات والـ POS والموردين.";
+
+        return redirect()->back()->with('success', $msg);
     }
 
     public function generateBarcode()
     {
         return response()->json([
             'barcode' => Product::generateUniqueBarcode(),
+        ]);
+    }
+
+    public function supplies(Product $product)
+    {
+        $baseQuery = DB::table('received_order_items as roi')
+            ->join('received_orders as ro', 'ro.id', '=', 'roi.received_order_id')
+            ->join('suppliers as s', 's.id', '=', 'ro.supplier_id')
+            ->where('roi.product_id', $product->id);
+
+        $agg = (clone $baseQuery)
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(roi.quantity), 0) as total_qty, COALESCE(SUM(roi.total_price), 0) as total_amt')
+            ->first();
+
+        $latestRow = (clone $baseQuery)
+            ->orderByDesc('ro.created_at')
+            ->orderByDesc('ro.id')
+            ->orderByDesc('roi.id')
+            ->select(['s.name as supplier_name', 'roi.price as unit_price'])
+            ->first();
+
+        $paginator = (clone $baseQuery)
+            ->orderByDesc('ro.created_at')
+            ->orderByDesc('ro.id')
+            ->orderByDesc('roi.id')
+            ->select([
+                'roi.id',
+                'roi.received_order_id',
+                'roi.quantity',
+                'roi.price',
+                'roi.total_price',
+                'ro.supplier_id',
+                'ro.payment_type',
+                'ro.notes',
+                'ro.created_at',
+                's.name as supplier_name',
+                's.phone as supplier_phone',
+            ])
+            ->simplePaginate(15);
+
+        $supplies = collect($paginator->items())->map(fn ($r) => [
+            'id'                => $r->id,
+            'received_order_id' => $r->received_order_id,
+            'supplier_id'       => $r->supplier_id,
+            'supplier_name'     => $r->supplier_name,
+            'supplier_phone'    => $r->supplier_phone ?? '',
+            'quantity'          => floatval($r->quantity),
+            'unit_price'        => floatval($r->price),
+            'total_price'       => floatval($r->total_price),
+            'payment_type'      => $r->payment_type ?? 'cash',
+            'payment_label'     => ($r->payment_type ?? 'cash') === 'credit' ? 'آجل' : 'كاش',
+            'notes'             => $r->notes ?? '',
+            'date'              => $r->created_at
+                ? \Carbon\Carbon::parse($r->created_at)->locale('ar')->translatedFormat('Y-m-d g:i a')
+                : '—',
+        ])->values();
+
+        return response()->json([
+            'product' => [
+                'id'         => $product->id,
+                'name'       => $product->name,
+                'unit'       => $product->unit ?? '',
+                'stock'      => floatval($product->stock),
+                'cost_price' => floatval($product->cost_price),
+                'price'      => floatval($product->price),
+            ],
+            'summary' => [
+                'count'              => (int) ($agg->cnt ?? 0),
+                'total_quantity'     => round(floatval($agg->total_qty ?? 0), 2),
+                'total_amount'       => round(floatval($agg->total_amt ?? 0), 2),
+                'last_supplier_name' => $latestRow->supplier_name ?? null,
+                'last_unit_price'    => $latestRow ? floatval($latestRow->unit_price) : null,
+            ],
+            'supplies' => [
+                'data'         => $supplies,
+                'current_page' => $paginator->currentPage(),
+                'next_page'    => $paginator->hasMorePages() ? $paginator->currentPage() + 1 : null,
+            ],
         ]);
     }
 
@@ -386,7 +495,7 @@ class ProductsController extends Controller
         }
 
         // PDF Export
-        $query = Product::with('category');
+        $query = Product::visible()->with('category');
         if (!empty($categoryIds)) {
             $query->whereIn('category_id', $categoryIds);
         }

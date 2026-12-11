@@ -4,6 +4,7 @@ import {
     Package,
     ShoppingCart,
     ClipboardList,
+    ClipboardCheck,
     Users,
     Layers,
     Truck,
@@ -13,6 +14,7 @@ import {
     LogOut,
     Leaf,
     Settings,
+    EyeOff,
     Wallet,
     Building2,
     Scale,
@@ -31,11 +33,13 @@ const navItems = [
     { name: 'الطلبات',          icon: ClipboardList,   href: '/orders' },
     { name: 'الشفتات',          icon: Clock,           href: '/shifts' },
     { name: 'الموردين',         icon: Truck,           href: '/suppliers' },
+    { name: 'طلبات الموردين',   icon: ClipboardCheck,  href: '/supplier-orders' },
     { name: 'حسابات الموردين',  icon: Building2,       href: '/suppliers-accounts' },
     { name: 'الموظفين',         icon: UserCheck,       href: '/employees',   adminOnly: true },
     { name: 'المسؤولين الفرعيين', icon: ShieldCheck,   href: '/sub-admins',  adminOnly: true },
     { name: 'الإحصائيات',       icon: BarChart3,       href: '/statistics',  adminOnly: true },
     { name: 'الإعدادات',        icon: Settings,        href: '/settings' },
+    { name: 'المنتجات المخفية',  icon: EyeOff,          href: '/hidden-products' },
 ]
 
 export default function Sidebar({ collapsed, onToggle }) {

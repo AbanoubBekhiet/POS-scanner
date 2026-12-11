@@ -2,9 +2,9 @@ import { useState, useRef, useEffect } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import AppLayout from '../../shared/layouts/AppLayout'
 import ConfirmDialog from '../../shared/components/ConfirmDialog'
-import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2, User, Search, ChevronDown, Printer, Barcode, RefreshCw } from 'lucide-react'
+import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2, User, Search, ChevronDown, Printer, Barcode, RefreshCw, EyeOff, ArrowLeft } from 'lucide-react'
 
-export default function SettingsIndex({ settings = {}, customers = [], printers: initialPrinters = [], printersSource: initialPrintersSource = 'electron' }) {
+export default function SettingsIndex({ settings = {}, customers = [], printers: initialPrinters = [], printersSource: initialPrintersSource = 'electron', hiddenProductsCount = 0 }) {
     const { flash, errors } = usePage().props
 
     const [receiptBanner, setReceiptBanner]       = useState(settings.receipt_banner ?? 'معرض الباشا')
@@ -769,6 +769,34 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
                         </button>
                     </div>
                 </form>
+
+                {/* Hidden Products Section */}
+                <div className="mt-6 bg-white rounded-3xl border border-[#EAE8E2] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-2xl bg-[#F4F3EF] flex items-center justify-center text-[#5C5950]">
+                            <EyeOff className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <h3 className="text-sm font-bold text-[#1A2D23]">المنتجات المخفية</h3>
+                                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#EEF4F1] text-[#2E5A44]">
+                                    {hiddenProductsCount} منتج
+                                </span>
+                            </div>
+                            <p className="text-xs text-[#9A978F] mt-0.5">
+                                عرض وإدارة المنتجات المخفية من شاشة البيع (POS) والموردين دون حذفها من الفواتير
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => router.visit('/hidden-products')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#2E5A44] text-white hover:opacity-90 transition-all cursor-pointer"
+                    >
+                        <span>فتح المنتجات المخفية</span>
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                </div>
             </div>
 
         </AppLayout>

@@ -329,6 +329,78 @@ function ReceivedOrderModal({ supplier, products, onClose }) {
     )
 }
 
+// ── Add Modal ─────────────────────────────────────────────────────────────
+function AddModal({ onClose, onSuccess }) {
+    const [form, setForm] = useState({ name: '', contact_name: '', phone: '', address: '' })
+    const [submitting, setSubmitting] = useState(false)
+    const { props } = usePage()
+    const errors = props?.errors || {}
+
+    const handleSubmit = (e) => {
+        e.preventDefault()
+        if (!form.name.trim() || submitting) return
+        setSubmitting(true)
+        router.post('/suppliers', form, {
+            preserveScroll: true,
+            onSuccess: () => {
+                onSuccess?.()
+                onClose()
+            },
+            onFinish: () => setSubmitting(false),
+        })
+    }
+
+    const field = (label, key, type = 'text', placeholder = '', required = false, autoFocus = false) => (
+        <div>
+            <label className={LABEL_CLS} style={LABEL_STYLE}>{label}</label>
+            <input
+                type={type}
+                required={required}
+                autoFocus={autoFocus}
+                placeholder={placeholder}
+                value={form[key]}
+                onChange={e => setForm({ ...form, [key]: e.target.value })}
+                className={INPUT_CLS}
+                style={INPUT_STYLE}
+            />
+            {errors[key] && <p className="text-xs text-[#C0392B] mt-1 font-semibold">{errors[key]}</p>}
+        </div>
+    )
+
+    return (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" dir="rtl">
+                <div className="flex items-center justify-between p-5 border-b border-[#EAE8E2]">
+                    <h3 className="text-base font-bold text-[#1A2D23]">إضافة مورد جديد</h3>
+                    <button type="button" onClick={onClose} className="p-2 rounded-xl hover:bg-[#FAF9F6] cursor-pointer">
+                        <X className="w-5 h-5 text-[#9A978F]" />
+                    </button>
+                </div>
+                <form onSubmit={handleSubmit} className="p-5 space-y-4">
+                    {field('اسم المورد / الشركة *', 'name', 'text', 'اسم الشركة أو المورد', true, true)}
+                    {field('المسؤول عن التوريد', 'contact_name', 'text', 'الاسم الكامل')}
+                    {field('رقم الهاتف', 'phone', 'text', 'مثال: 0100xxxxxxx')}
+                    {field('العنوان', 'address', 'text', 'المنطقة، المدينة')}
+                    <div className="flex gap-3 pt-2">
+                        <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-[#EAE8E2] text-sm font-semibold text-[#5C5950] hover:bg-[#FAF9F6] cursor-pointer">
+                            إلغاء
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={submitting || !form.name.trim()}
+                            className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                            style={{ backgroundColor: '#2E5A44' }}
+                        >
+                            <Plus className="w-4 h-4" />
+                            {submitting ? 'جارٍ الحفظ...' : 'تسجيل المورد'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}
+
 // ── Edit Modal ────────────────────────────────────────────────────────────
 function EditModal({ supplier, onClose }) {
     const [form, setForm]         = useState({
@@ -385,13 +457,21 @@ export default function SuppliersIndex({ suppliers = { data: [], current_page: 1
     const flash = props.flash ?? {}
 
     const [search, setSearch]       = useState(filters.search ?? '')
+    const [isAddOpen, setIsAddOpen] = useState(false)
     const [editTarget, setEditTarget]   = useState(null)
     const [orderTarget, setOrderTarget] = useState(null)
-    const [notice, setNotice]       = useState(flash.success ? { type: 'success', text: flash.success } : null)
-
-    const [form, setForm] = useState({ name: '', contact_name: '', phone: '', address: '' })
-    const [submitting, setSubmitting] = useState(false)
+    const [notice, setNotice]       = useState(
+        flash.success ? { type: 'success', text: flash.success } : (flash.error ? { type: 'error', text: flash.error } : null)
+    )
     const [deleteTarget, setDeleteTarget] = useState(null)
+
+    useEffect(() => {
+        if (flash?.success) {
+            setNotice({ type: 'success', text: flash.success })
+        } else if (flash?.error) {
+            setNotice({ type: 'error', text: flash.error })
+        }
+    }, [flash])
 
     // Infinite Scroll States
     const [loadedSuppliers, setLoadedSuppliers] = useState(suppliers.data || [])
@@ -460,19 +540,6 @@ export default function SuppliersIndex({ suppliers = { data: [], current_page: 1
         }
     }, [nextPage, isLoadingMore, search])
 
-    const handleAdd = (e) => {
-        e.preventDefault()
-        if (!form.name.trim()) return
-        setSubmitting(true)
-        router.post('/suppliers', form, {
-            onSuccess: () => {
-                setForm({ name: '', contact_name: '', phone: '', address: '' })
-                setNotice({ type: 'success', text: 'تم إضافة المورد بنجاح.' })
-            },
-            onFinish: () => setSubmitting(false)
-        })
-    }
-
     const handleDelete = (id) => {
         setDeleteTarget(id)
     }
@@ -481,76 +548,63 @@ export default function SuppliersIndex({ suppliers = { data: [], current_page: 1
         if (deleteTarget) {
             router.delete(`/suppliers/${deleteTarget}`, {
                 onSuccess: () => {
-                    setNotice({ type: 'success', text: 'تم حذف المورد.' })
                     setDeleteTarget(null)
                 }
             })
         }
     }
 
-    const fieldInput = (label, key, type = 'text', placeholder = '') => (
-        <div>
-            <label className={LABEL_CLS} style={LABEL_STYLE}>{label}</label>
-            <input type={type} placeholder={placeholder} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} className={INPUT_CLS} style={INPUT_STYLE} />
-        </div>
-    )
-
     return (
         <AppLayout title="إدارة الموردين" subtitle="متابعة جهات التوريد وتسجيل الطلبات الواردة">
+            {isAddOpen   && <AddModal onClose={() => setIsAddOpen(false)} onSuccess={() => setNotice({ type: 'success', text: 'تم إضافة المورد بنجاح.' })} />}
             {editTarget  && <EditModal supplier={editTarget} onClose={() => setEditTarget(null)} />}
             {orderTarget && <ReceivedOrderModal supplier={orderTarget} products={products} onClose={() => setOrderTarget(null)} />}
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" dir="rtl">
-                {/* ── Add Form ── */}
-                <div className="lg:col-span-1">
-                    <div className="bg-white rounded-2xl p-5 border border-[#EAE8E2] sticky top-6">
-                        <h3 className="text-base font-bold mb-4 text-right" style={{ color: '#1A2D23' }}>إضافة مورد جديد</h3>
-                        <Notice message={notice?.text} type={notice?.type} onClose={() => setNotice(null)} />
-                        <form onSubmit={handleAdd} className="space-y-4" dir="rtl">
-                            {fieldInput('اسم المورد / الشركة *', 'name', 'text', 'اسم الشركة أو المورد')}
-                            {fieldInput('المسؤول عن التوريد', 'contact_name', 'text', 'الاسم الكامل')}
-                            {fieldInput('رقم الهاتف', 'phone', 'text', 'مثال: 0100xxxxxxx')}
-                            {fieldInput('العنوان', 'address', 'text', 'المنطقة، المدينة')}
-                            <button type="submit" disabled={submitting}
-                                className="w-full py-3 rounded-xl font-bold text-white transition-all hover:opacity-95 active:scale-95 shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
-                                style={{ backgroundColor: '#2E5A44' }}>
-                                <Plus className="w-4 h-4" />
-                                {submitting ? 'جارٍ الحفظ...' : 'تسجيل المورد'}
-                            </button>
-                        </form>
-                    </div>
-                </div>
+            <div className="space-y-4" dir="rtl">
+                <Notice message={notice?.text} type={notice?.type} onClose={() => setNotice(null)} />
 
-                {/* ── List ── */}
-                <div className="lg:col-span-2 space-y-4">
-                    <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2] flex flex-wrap items-center justify-between gap-4">
+                {/* ── Top Bar ── */}
+                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2] flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
                         <SearchInput
                             placeholder="ابحث عن مورد أو مسؤول..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                             className="w-full max-w-xs"
                         />
-                        <div className="flex items-center gap-3">
-                            <button
-                                onClick={() => router.visit('/suppliers/receive')}
-                                className="px-3.5 py-2 rounded-xl font-bold text-xs text-white bg-[#2E5A44] hover:bg-[#234533] transition-all shadow flex items-center gap-1.5"
-                            >
-                                <ShoppingCart className="w-4 h-4" />
-                                <span>استلام بضاعة جديدة</span>
-                            </button>
-                            <span className="text-xs font-semibold whitespace-nowrap" style={{ color: '#9A978F' }}>
-                                {loadedSuppliers.length} جهة توريد
-                            </span>
-                        </div>
+                        <span className="text-xs font-semibold whitespace-nowrap" style={{ color: '#9A978F' }}>
+                            {loadedSuppliers.length} جهة توريد
+                        </span>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                            type="button"
+                            onClick={() => setIsAddOpen(true)}
+                            className="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-[#2E5A44] hover:bg-[#234533] transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
+                        >
+                            <Plus className="w-4 h-4" />
+                            <span>إضافة مورد</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => router.visit('/suppliers/receive')}
+                            className="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-[#2E5A44] bg-[#EEF4F1] border border-[#ADCBBB] hover:bg-[#D5E6DC] transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                        >
+                            <ShoppingCart className="w-4 h-4" />
+                            <span>استلام بضاعة جديدة</span>
+                        </button>
+                    </div>
+                </div>
 
+                {/* ── List ── */}
+                <div className="space-y-4">
                     {loadedSuppliers.length === 0 && (
                         <div className="bg-white rounded-2xl p-12 border border-[#EAE8E2] flex flex-col items-center gap-3 text-center">
                             <div className="w-14 h-14 rounded-2xl bg-[#FAF9F6] flex items-center justify-center">
                                 <Package className="w-7 h-7 text-[#B8B5AE]" />
                             </div>
                             <p className="text-sm font-bold text-[#5C5950]">لا توجد جهات توريد مسجلة</p>
-                            <p className="text-xs text-[#9A978F]">أضف أول مورد باستخدام النموذج على اليسار</p>
+                            <p className="text-xs text-[#9A978F]">أضف أول مورد بالضغط على زر "إضافة مورد" بالأعلى</p>
                         </div>
                     )}
 

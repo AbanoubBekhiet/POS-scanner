@@ -84,10 +84,34 @@ class DashboardController extends Controller
                 ] : null,
             ]);
 
+        // ── Low-stock products alert summary (stock <= 5) ────────────────────
+        $lowStockTotal   = Product::visible()->where('stock', '<=', 5)->count();
+        $outOfStockCount = Product::visible()->where('stock', '<=', 0)->count();
+        $nearEmptyCount  = max(0, $lowStockTotal - $outOfStockCount);
+        $lowStockItems   = Product::visible()->with('category:id,name')
+            ->where('stock', '<=', 5)
+            ->orderBy('stock', 'asc')
+            ->orderByDesc('id')
+            ->limit(6)
+            ->get(['id', 'name', 'stock', 'unit', 'category_id'])
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'name'     => $p->name,
+                'stock'    => floatval($p->stock),
+                'unit'     => $p->unit ?? '',
+                'category' => $p->category?->name ?? 'بدون قسم',
+            ]);
+
         return Inertia::render('dashboard/Index', [
-            'salesData'    => $salesData,
-            'topProducts'  => $topProducts,
-            'recentOrders' => $recentOrders,
+            'salesData'       => $salesData,
+            'topProducts'     => $topProducts,
+            'recentOrders'    => $recentOrders,
+            'lowStockSummary' => [
+                'total'        => $lowStockTotal,
+                'out_of_stock' => $outOfStockCount,
+                'near_empty'   => $nearEmptyCount,
+                'items'        => $lowStockItems,
+            ],
         ]);
     }
 }
