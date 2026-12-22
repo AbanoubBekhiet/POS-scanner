@@ -36,7 +36,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/pos', [posController::class, 'pos'])->name('pos');
+    Route::get('/pos/products', [posController::class, 'products'])->name('pos.products');
     Route::get('/pos/barcode', [posController::class, 'findByBarcode'])->name('pos.barcode');
+    Route::get('/pos/customer-last-prices', [posController::class, 'customerLastPrices'])->name('pos.customer-last-prices');
     Route::post('/pos/update-cart-item', [posController::class, 'updateCartItem'])->name('pos.update-cart-item');
     Route::delete('/pos/delete-cart-item/{cartId}', [posController::class, 'deleteCartItem'])->name('pos.delete-cart-item');
     Route::post('/pos/clear-cart/{cartId}', [posController::class, 'clearCart'])->name('pos.clear-cart');

@@ -453,14 +453,10 @@ class CustomersController extends Controller
             'customers_with_debt'       => $customersWithDebt,
         ];
 
-        // Paginated customer list
+        // Paginated customer list (ordered by updated_at descending)
         $query = User::where('role', 'customer')
             ->select('users.*')
-            ->with(['profile', 'transactions'])
-            ->addSelect([
-                'abs_balance' => \App\Models\CustomerTransaction::selectRaw('ABS(COALESCE(SUM(amount), 0))')
-                    ->whereColumn('user_id', 'users.id')
-            ]);
+            ->with(['profile', 'transactions']);
 
         if ($search) {
             $query->where(function($q) use ($search) {
@@ -472,7 +468,7 @@ class CustomersController extends Controller
             });
         }
 
-        $paginator = $query->orderByDesc('abs_balance')->latest('users.id')->simplePaginate(20);
+        $paginator = $query->orderByDesc('users.updated_at')->orderByDesc('users.id')->simplePaginate(20);
 
         $customers = collect($paginator->items())->map(function($user) {
             $balance = $user->transactions->sum('amount'); // positive = owes money

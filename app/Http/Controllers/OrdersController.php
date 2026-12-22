@@ -17,19 +17,10 @@ class OrdersController extends Controller
 {
     public function index(Request $request)
     {
-        $search  = $request->input('search');
-        $shiftId = $request->input('shift_id');
+        $search = $request->input('search');
 
         $query = Order::with(['user.profile', 'shift:id,employee_name,opened_at,closed_at,status', 'products', 'returns'])
             ->orderByDesc('id');
-
-        if ($shiftId !== null && $shiftId !== '') {
-            if ($shiftId === 'none') {
-                $query->whereNull('shift_id');
-            } else {
-                $query->where('shift_id', (int) $shiftId);
-            }
-        }
 
         if ($search) {
             $query->where(function ($q) use ($search) {
@@ -44,31 +35,14 @@ class OrdersController extends Controller
 
         $orders = collect($paginator->items())->map(fn($order) => $this->formatOrder($order, true));
 
-        $shifts = PosShift::withCount('orders')
-            ->orderByDesc('opened_at')
-            ->orderByDesc('id')
-            ->limit(150)
-            ->get()
-            ->map(fn (PosShift $s) => [
-                ...$s->toSummaryArray(false),
-                'orders_count' => $s->orders_count,
-            ]);
-
-        $selectedShift = ($shiftId !== null && $shiftId !== '' && $shiftId !== 'none')
-            ? PosShift::find((int) $shiftId)?->toSummaryArray(true)
-            : null;
-
         return Inertia::render('orders/Index', [
             'orders' => [
                 'data'         => $orders,
                 'next_page'    => $paginator->hasMorePages() ? $paginator->currentPage() + 1 : null,
                 'current_page' => $paginator->currentPage(),
             ],
-            'shifts'        => $shifts,
-            'selectedShift' => $selectedShift,
-            'filters'       => [
-                'search'   => $search,
-                'shift_id' => $shiftId !== null && $shiftId !== '' ? (string) $shiftId : '',
+            'filters' => [
+                'search' => $search,
             ],
         ]);
     }

@@ -63,25 +63,41 @@ class SettingsController extends Controller
         $receiptPaperSize = Setting::normalizeReceiptPaperSize(Setting::get('receipt_paper_size', 'A5'));
         $barcodePaperSize = Setting::normalizeBarcodePaperSize(Setting::get('barcode_paper_size', '80mm'));
 
-        return Inertia::render('settings/Index', [
-            'customers'           => $customers,
-            'printers'            => $printerData['printers'],
-            'printersSource'      => $printerData['source'],
-            'hiddenProductsCount' => \App\Models\Product::hidden()->count(),
-            'settings'            => [
-                'receipt_banner'          => $receiptBanner,
-                'receipt_name'            => $receiptName,
-                'receipt_logo_url'        => $receiptLogoUrl,
-                'receipt_logo_base64'     => $receiptLogoBase64,
-                'is_static_logo'          => $isStaticLogo,
+        $posDefaultPaymentType = Setting::get('pos_default_payment_type', 'آجل');
+        if (!in_array($posDefaultPaymentType, ['كاش', 'آجل'], true)) {
+            $posDefaultPaymentType = 'آجل';
+        }
+        $posDefaultPriceTier = Setting::get('pos_default_price_tier', 'wholesale');
+        if (!in_array($posDefaultPriceTier, ['wholesale', 'super_wholesale', 'retail'], true)) {
+            $posDefaultPriceTier = 'wholesale';
+        }
+        $posShowProfit = Setting::get('pos_show_profit', '0') === '1';
+        $posAutoPrint  = Setting::get('pos_auto_print', '0') === '1';
+        $posShiftsEnabled = Setting::get('pos_shifts_enabled', '1') === '1';
 
-                'phone1'                  => $phone1,
-                'phone2'                  => $phone2,
-                'default_customer_id'     => $defaultCustomerId ? (int) $defaultCustomerId : null,
-                'default_barcode_printer' => $defaultBarcodePrinter,
-                'default_receipt_printer' => $defaultReceiptPrinter,
-                'receipt_paper_size'      => $receiptPaperSize,
-                'barcode_paper_size'      => $barcodePaperSize,
+        return Inertia::render('settings/Index', [
+            'customers'      => $customers,
+            'printers'       => $printerData['printers'],
+            'printersSource' => $printerData['source'],
+            'settings'       => [
+                'receipt_banner'           => $receiptBanner,
+                'receipt_name'             => $receiptName,
+                'receipt_logo_url'         => $receiptLogoUrl,
+                'receipt_logo_base64'      => $receiptLogoBase64,
+                'is_static_logo'           => $isStaticLogo,
+
+                'phone1'                   => $phone1,
+                'phone2'                   => $phone2,
+                'default_customer_id'      => $defaultCustomerId ? (int) $defaultCustomerId : null,
+                'default_barcode_printer'  => $defaultBarcodePrinter,
+                'default_receipt_printer'  => $defaultReceiptPrinter,
+                'receipt_paper_size'       => $receiptPaperSize,
+                'barcode_paper_size'       => $barcodePaperSize,
+                'pos_default_payment_type' => $posDefaultPaymentType,
+                'pos_default_price_tier'   => $posDefaultPriceTier,
+                'pos_show_profit'          => $posShowProfit,
+                'pos_auto_print'           => $posAutoPrint,
+                'pos_shifts_enabled'       => $posShiftsEnabled,
             ],
         ]);
     }
@@ -107,8 +123,13 @@ class SettingsController extends Controller
             ],
             'default_barcode_printer' => 'nullable|string|max:255',
             'default_receipt_printer' => 'nullable|string|max:255',
-            'receipt_paper_size'      => 'nullable|string|in:A4,A5,80mm',
-            'barcode_paper_size'      => 'nullable|string|in:80mm,50x30mm,40x30mm,A5,A4',
+            'receipt_paper_size'       => 'nullable|string|in:A4,A5,80mm',
+            'barcode_paper_size'       => 'nullable|string|in:80mm,50x30mm,40x30mm,A5,A4',
+            'pos_default_payment_type' => 'nullable|in:كاش,آجل',
+            'pos_default_price_tier'   => 'nullable|in:wholesale,retail,super_wholesale',
+            'pos_show_profit'          => 'nullable|boolean',
+            'pos_auto_print'           => 'nullable|boolean',
+            'pos_shifts_enabled'       => 'nullable|boolean',
         ], [
             'receipt_logo.max'             => 'حجم الشعار يجب ألا يتجاوز 10 ميجابايت',
             'receipt_logo.mimes'           => 'صيغة الشعار يجب أن تكون صورة (PNG, JPG, JPEG, WEBP, GIF, SVG)',
@@ -128,6 +149,22 @@ class SettingsController extends Controller
         Setting::set('default_receipt_printer', trim((string) $request->input('default_receipt_printer', '')));
         Setting::set('receipt_paper_size', Setting::normalizeReceiptPaperSize($request->input('receipt_paper_size')));
         Setting::set('barcode_paper_size', Setting::normalizeBarcodePaperSize($request->input('barcode_paper_size')));
+
+        if ($request->has('pos_default_payment_type') && $request->input('pos_default_payment_type')) {
+            Setting::set('pos_default_payment_type', (string) $request->input('pos_default_payment_type'));
+        }
+        if ($request->has('pos_default_price_tier') && $request->input('pos_default_price_tier')) {
+            Setting::set('pos_default_price_tier', (string) $request->input('pos_default_price_tier'));
+        }
+        if ($request->has('pos_show_profit')) {
+            Setting::set('pos_show_profit', $request->boolean('pos_show_profit') ? '1' : '0');
+        }
+        if ($request->has('pos_auto_print')) {
+            Setting::set('pos_auto_print', $request->boolean('pos_auto_print') ? '1' : '0');
+        }
+        if ($request->has('pos_shifts_enabled')) {
+            Setting::set('pos_shifts_enabled', $request->boolean('pos_shifts_enabled') ? '1' : '0');
+        }
 
         // If no active cart items exist, clear pinned session customer so the new default applies immediately in POS
         if (auth()->id() && !\App\Models\Cart::where('user_id', auth()->id())->exists()) {

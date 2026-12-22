@@ -31,52 +31,39 @@ class posController extends Controller
             ]);
         $categories = Category::all();
 
-        $productQuery = Product::visible()->with(['category', 'media']);
+        $products = $this->queryPosProducts($request);
 
-        if ($request->filled('query')) {
-            $q = trim((string) $request->input('query'));
-            $normalizedQ = Product::normalizeBarcode($q) ?? $q;
-            $productQuery->where(function ($sub) use ($q, $normalizedQ) {
-                $sub->where('name', 'like', '%' . $q . '%')
-                    ->orWhere('barcode', 'like', '%' . $normalizedQ . '%');
-            });
-        }
-
-        if ($request->filled('category_id')) {
-            $productQuery->where('category_id', $request->input('category_id'));
-        }
-
-        $products = $productQuery->cursorPaginate(20)->withQueryString();
-
-        $posSupplierMap = $this->getLatestSupplierMap();
-
-        $products->getCollection()->transform(function ($product) use ($posSupplierMap) {
-            return $this->formatPosProduct($product, $posSupplierMap->get($product->id) ?? null);
-        });
-
-        // Support pending_page for infinite scroll partial reloads
-        // We load items and their product info so frontend can resume them.
-        $pendingCarts = PendingCart::with(['customer:id,name', 'items.product'])
+        // Support pending_page for infinite scroll partial reloads (exclude hidden products)
+        $pendingCarts = PendingCart::with([
+            'customer:id,name',
+            'items' => fn($q) => $q->whereHas('product', fn($pq) => $pq->where('is_hidden', false))->with('product'),
+        ])
             ->latest()
-            ->paginate(10, ['*'], 'page', $request->input('pending_page', 1));
+            ->paginate(15, ['*'], 'page', $request->input('pending_page', 1));
 
-        // Load active cart from database
-        $activeCartItems = \App\Models\Cart::with('product')->where('user_id', auth()->id())->get();
-        $formattedActiveCart = $activeCartItems
-            ->filter(fn($item) => $item->product !== null)
-            ->map(function ($item) {
-                return [
-                    'id'          => $item->product_id,
-                    'name'        => optional($item->product)->name,
-                    'barcode'     => optional($item->product)->barcode,
-                    'price'       => floatval($item->price),
-                    'cost_price'  => floatval(optional($item->product)->cost_price),
-                    'quantity'    => floatval($item->quantity),
-                    'unit'        => optional($item->product)->unit,
-                    'stock'       => floatval(optional($item->product)->stock),
-                    'image'       => optional($item->product)->image,
-                ];
-            })->values();
+            // Load active cart from database (exclude hidden products)
+            $activeCartItems = \App\Models\Cart::with('product')
+                ->where('user_id', auth()->id())
+                ->whereHas('product', fn($pq) => $pq->where('is_hidden', false))
+                ->get();
+            $formattedActiveCart = $activeCartItems
+                ->filter(fn($item) => $item->product !== null)
+                ->map(function ($item) {
+                    $pricing = $item->product->toPricingArray();
+                    return [
+                        'id'                      => $item->product_id,
+                        'name'                    => $item->product->name,
+                        'barcode'                 => $item->product->barcode,
+                        ...$pricing,
+                        'price'                   => floatval($item->price),
+                        'cost_price'              => floatval($item->product->cost_price),
+                        'quantity'                => floatval($item->quantity),
+                        'unit'                    => $item->product->unit,
+                        'number_of_items_in_unit' => intval($item->product->number_of_items_in_unit ?? 1),
+                        'stock'                   => floatval($item->product->stock),
+                        'image'                   => $item->product->image,
+                    ];
+                })->values();
 
         $activeCustomer = session('pos_active_customer_id') 
             ? User::find(session('pos_active_customer_id')) 
@@ -177,6 +164,43 @@ class posController extends Controller
     }
 
     /**
+     * Return cursor-paginated POS products as JSON for lightweight search & infinite scroll
+     * without triggering full Inertia history.pushState visits.
+     */
+    public function products(Request $request)
+    {
+        return response()->json($this->queryPosProducts($request));
+    }
+
+    private function queryPosProducts(Request $request)
+    {
+        $productQuery = Product::visible()->with(['category', 'media']);
+
+        if ($request->filled('query')) {
+            $q = trim((string) $request->input('query'));
+            $normalizedQ = Product::normalizeBarcode($q) ?? $q;
+            $productQuery->where(function ($sub) use ($q, $normalizedQ) {
+                $sub->where('name', 'like', '%' . $q . '%')
+                    ->orWhere('barcode', 'like', '%' . $normalizedQ . '%');
+            });
+        }
+
+        if ($request->filled('category_id')) {
+            $productQuery->where('category_id', $request->input('category_id'));
+        }
+
+        $products = $productQuery->cursorPaginate(20)->withQueryString();
+        $pageProductIds = $products->getCollection()->pluck('id')->all();
+        $posSupplierMap = !empty($pageProductIds) ? $this->getLatestSupplierMap($pageProductIds) : collect();
+
+        $products->getCollection()->transform(function ($product) use ($posSupplierMap) {
+            return $this->formatPosProduct($product, $posSupplierMap->get($product->id) ?? null);
+        });
+
+        return $products;
+    }
+
+    /**
      * Find a single product by exact barcode (with AIM-prefix and UPC/EAN leading-zero fallbacks)
      * for instant POS barcode scanner add-to-cart.
      */
@@ -248,7 +272,7 @@ class posController extends Controller
             'id'                      => $product->id,
             'name'                    => $product->name,
             'barcode'                 => $product->barcode,
-            'price'                   => floatval($product->price),
+            ...$product->toPricingArray(),
             'cost_price'              => floatval($product->cost_price),
             'stock'                   => floatval($product->stock),
             'unit'                    => $product->unit,
@@ -259,7 +283,109 @@ class posController extends Controller
         ];
     }
 
-    private function getLatestSupplierMap(?int $productId = null)
+    /**
+     * Return the latest non-cancelled, non-fully-returned sold price per product for a customer.
+     */
+    public function customerLastPrices(Request $request)
+    {
+        $validated = $request->validate([
+            'customer_id'      => 'required|integer|exists:users,id',
+            'product_ids'      => 'nullable|array',
+            'product_ids.*'    => 'integer',
+            'exclude_order_id' => 'nullable|integer',
+        ]);
+
+        $customerId     = (int) $validated['customer_id'];
+        $productIds     = !empty($validated['product_ids'])
+            ? array_values(array_unique(array_map('intval', $validated['product_ids'])))
+            : [];
+        $excludeOrderId = isset($validated['exclude_order_id']) ? (int) $validated['exclude_order_id'] : null;
+
+        $query = DB::table('products_orders as po')
+            ->join('orders as o', 'o.id', '=', 'po.order_id')
+            ->where('o.user_id', $customerId)
+            ->where(function ($q) {
+                $q->whereNull('o.return_status')
+                  ->orWhere('o.return_status', '!=', 'full');
+            })
+            ->where(function ($q) {
+                $q->whereNull('o.status')
+                  ->orWhere('o.status', '!=', 'cancelled');
+            });
+
+        if ($excludeOrderId) {
+            $query->where('o.id', '!=', $excludeOrderId);
+        }
+
+        if (!empty($productIds)) {
+            $query->whereIn('po.product_id', $productIds);
+        }
+
+        $rows = $query
+            ->select([
+                'po.product_id',
+                'po.price',
+                'po.quantity',
+                'o.id as order_id',
+                'o.created_at as sold_at',
+            ])
+            ->orderByDesc('o.created_at')
+            ->orderByDesc('po.id')
+            ->get();
+
+        $prices = [];
+        foreach ($rows as $row) {
+            $pid = (string) $row->product_id;
+            if (isset($prices[$pid])) {
+                continue;
+            }
+            $prices[$pid] = [
+                'price'      => floatval($row->price),
+                'quantity'   => floatval($row->quantity),
+                'order_id'   => (int) $row->order_id,
+                'order_code' => '#ORD-' . str_pad((string) $row->order_id, 4, '0', STR_PAD_LEFT),
+                'sold_at'    => $row->sold_at ? \Carbon\Carbon::parse($row->sold_at)->format('Y-m-d') : null,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'prices'  => $prices,
+        ]);
+    }
+
+    /**
+     * Validate that no order line price is lower than the product's configured min_price.
+     */
+    private function validateMinPrices(array $items): ?string
+    {
+        $productIds = collect($items)->pluck('id')->filter()->unique()->all();
+        if (empty($productIds)) {
+            return null;
+        }
+
+        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+
+        foreach ($items as $item) {
+            $product = $products->get($item['id']);
+            if ($product && $product->min_price !== null) {
+                $minPrice  = floatval($product->min_price);
+                $itemPrice = floatval($item['price']);
+                if ($itemPrice + 0.0001 < $minPrice) {
+                    return sprintf(
+                        'لا يمكن بيع المنتج "%s" بسعر %.2f ج لأنه أقل من الحد الأدنى المسموح (%.2f ج).',
+                        $product->name,
+                        $itemPrice,
+                        $minPrice
+                    );
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function getLatestSupplierMap(int|array|null $productId = null)
     {
         try {
             if (env('NATIVEPHP_RUNNING')) {
@@ -284,7 +410,9 @@ class posController extends Controller
                 ->select('roi.product_id', 's.name as supplier_name')
                 ->orderByDesc('ro.created_at');
 
-            if ($productId !== null) {
+            if (is_array($productId)) {
+                $query->whereIn('roi.product_id', $productId);
+            } elseif ($productId !== null) {
                 $query->where('roi.product_id', $productId);
             }
 
@@ -366,24 +494,36 @@ class posController extends Controller
             'items_count' => 'required|numeric|min:0',
         ]);
 
+        $pendingTotal = 0;
+        $pendingItemsCount = 0;
+        foreach ($request->items as $item) {
+            $pendingTotal += floatval($item['price']) * floatval($item['quantity']);
+            $pendingItemsCount += floatval($item['quantity']);
+        }
+
         DB::beginTransaction();
         try {
             $pendingCart = PendingCart::create([
                 'customer_id' => $request->customer_id,
-                'total'       => $request->total,
-                'items_count' => $request->items_count,
+                'total'       => round($pendingTotal, 2),
+                'items_count' => max(1, (int) round($pendingItemsCount)),
             ]);
 
             foreach ($request->items as $item) {
+                $qty   = floatval($item['quantity']);
+                $price = floatval($item['price']);
                 PendingCartItem::create([
                     'pending_cart_id' => $pendingCart->id,
                     'product_id'      => $item['id'],
-                    'quantity'        => $item['quantity'],
-                    'price'           => $item['price'],
-                    'total_price'     => $item['price'] * $item['quantity'],
+                    'quantity'        => $qty,
+                    'price'           => $price,
+                    'total_price'     => round($price * $qty, 2),
                 ]);
             }
 
+            // Clear current active working cart from DB
+            \App\Models\Cart::where('user_id', auth()->id())->delete();
+            session()->forget('pos_active_customer_id');
             session()->forget('pos_edit_order_id');
 
             DB::commit();
@@ -409,69 +549,111 @@ class posController extends Controller
             // Active cart details (if active cart is not empty)
             'customer_id'            => 'nullable|exists:users,id',
             'items'                  => 'nullable|array',
-            'items.*.id'             => 'nullable|exists:products,id',
-            'items.*.quantity'       => 'nullable|numeric',
-            'items.*.price'          => 'nullable|numeric|min:0',
+            'items.*.id'             => 'required_with:items|exists:products,id',
+            'items.*.quantity'       => 'required_with:items|numeric',
+            'items.*.price'          => 'required_with:items|numeric|min:0',
             'total'                  => 'nullable|numeric|min:0',
             'items_count'            => 'nullable|numeric|min:0',
         ]);
+
+        if (!empty($request->items) && !$request->customer_id) {
+            session()->flash('error', 'يجب تحديد عميل لحفظ السلة الحالية');
+            return redirect()->route('pos');
+        }
 
         DB::beginTransaction();
         try {
             // 1. If active cart has items, save it as a new pending cart
             if (!empty($request->items)) {
-                if (!$request->customer_id) {
-                    session()->flash('error', 'يجب تحديد عميل لحفظ السلة الحالية');
-                    return redirect()->route('pos');
+                $activeTotal = 0;
+                $activeItemsCount = 0;
+                foreach ($request->items as $item) {
+                    $activeTotal += floatval($item['price']) * floatval($item['quantity']);
+                    $activeItemsCount += floatval($item['quantity']);
                 }
 
                 $pendingCart = PendingCart::create([
                     'customer_id' => $request->customer_id,
-                    'total'       => $request->total,
-                    'items_count' => $request->items_count,
+                    'total'       => round($activeTotal, 2),
+                    'items_count' => max(1, (int) round($activeItemsCount)),
                 ]);
 
                 foreach ($request->items as $item) {
+                    $qty   = floatval($item['quantity']);
+                    $price = floatval($item['price']);
                     PendingCartItem::create([
                         'pending_cart_id' => $pendingCart->id,
                         'product_id'      => $item['id'],
-                        'quantity'        => $item['quantity'],
-                        'price'           => $item['price'],
-                        'total_price'     => $item['price'] * $item['quantity'],
+                        'quantity'        => $qty,
+                        'price'           => $price,
+                        'total_price'     => round($price * $qty, 2),
                     ]);
                 }
             }
 
             // 2. Retrieve the pending cart to resume
-            $resumedCart = PendingCart::with(['customer:id,name', 'items.product'])->findOrFail($request->resume_pending_cart_id);
+            $resumedCart = PendingCart::with([
+                'customer:id,name',
+                'items' => fn($q) => $q->whereHas('product', fn($pq) => $pq->where('is_hidden', false))->with('product'),
+            ])->findOrFail($request->resume_pending_cart_id);
 
-            // 3. Format the data to pass back to the frontend
+            // 3. Format the data to pass back to the frontend (preserving multi-pricing fields)
             $formattedItems = [];
             foreach ($resumedCart->items as $item) {
+                if (!$item->product) continue;
+                $pricing = $item->product->toPricingArray();
                 $formattedItems[] = [
-                    'id'          => $item->product->id,
-                    'name'        => $item->product->name,
-                    'barcode'     => $item->product->barcode,
-                    'price'       => floatval($item->price),
-                    'cost_price'  => floatval($item->product->cost_price),
-                    'quantity'    => floatval($item->quantity),
-                    'unit'        => $item->product->unit,
-                    'image'       => $item->product->image,
-                    'stock'       => floatval($item->product->stock),
+                    'id'                      => $item->product->id,
+                    'name'                    => $item->product->name,
+                    'barcode'                 => $item->product->barcode,
+                    ...$pricing,
+                    'price'                   => floatval($item->price),
+                    'cost_price'              => floatval($item->product->cost_price),
+                    'quantity'                => floatval($item->quantity),
+                    'unit'                    => $item->product->unit,
+                    'number_of_items_in_unit' => intval($item->product->number_of_items_in_unit ?? 1),
+                    'image'                   => $item->product->image,
+                    'stock'                   => floatval($item->product->stock),
                 ];
             }
 
             $resumedData = [
-                'customer' => $resumedCart->customer,
+                'customer' => $resumedCart->customer ? [
+                    'id'   => $resumedCart->customer->id,
+                    'name' => $resumedCart->customer->name,
+                ] : null,
                 'items'    => $formattedItems,
             ];
 
             // 4. Delete the resumed cart from the database
             $resumedCart->delete();
 
-            // Clear current active cart from DB since it was saved as pending
-            \App\Models\Cart::where('user_id', auth()->id())->delete();
-            session()->forget('pos_active_customer_id');
+            // 5. Update active working cart in DB with resumed items and customer
+            $userId = auth()->id();
+            \App\Models\Cart::where('user_id', $userId)->delete();
+            if ($userId && !empty($formattedItems)) {
+                $now = now();
+                $cartRows = [];
+                foreach ($formattedItems as $fi) {
+                    $qty   = floatval($fi['quantity']);
+                    $price = floatval($fi['price']);
+                    $cartRows[] = [
+                        'user_id'     => $userId,
+                        'product_id'  => $fi['id'],
+                        'quantity'    => $qty,
+                        'price'       => $price,
+                        'total_price' => round($price * $qty, 2),
+                        'created_at'  => $now,
+                        'updated_at'  => $now,
+                    ];
+                }
+                \App\Models\Cart::insert($cartRows);
+            }
+            if ($resumedCart->customer_id) {
+                session(['pos_active_customer_id' => $resumedCart->customer_id]);
+            } else {
+                session()->forget('pos_active_customer_id');
+            }
 
             DB::commit();
 
@@ -503,14 +685,6 @@ class posController extends Controller
      */
     public function completeOrder(Request $request)
     {
-        // ══════════════════════════════════════════════════════════════════════
-        // مسح السلة والـ session فوراً — حتى لو حصل error بعد كده
-        // ده بيمنع إعادة إرسال نفس الطلب لو حصل redirect
-        // ══════════════════════════════════════════════════════════════════════
-        \App\Models\Cart::where('user_id', auth()->id())->delete();
-        session()->forget('pos_edit_order_id');
-        session()->forget('pos_active_customer_id');
-
         $request->validate([
             'customer_id' => 'required|exists:users,id',
             'items'       => 'required|array|min:1',
@@ -524,11 +698,27 @@ class posController extends Controller
             'idempotency_key' => 'nullable|string|max:64',
         ]);
 
+        if ($minPriceError = $this->validateMinPrices($request->items)) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $minPriceError, 'errors' => ['items' => [$minPriceError]]], 422);
+            }
+            return redirect()->route('pos')->with('error', $minPriceError);
+        }
+
+        // مسح السلة والـ session بعد اجتياز التحقق لمنع تكرار الإرسال عند redirect
+        \App\Models\Cart::where('user_id', auth()->id())->delete();
+        session()->forget('pos_edit_order_id');
+        session()->forget('pos_active_customer_id');
+
         $paidAmount = floatval($request->paid_amount ?? 0);
         $createdAt = $request->created_at ? \Carbon\Carbon::parse($request->created_at) : now();
 
-        $activeShift = PosShift::active();
-        if (!$activeShift) {
+        $shiftsEnabled = Setting::get('pos_shifts_enabled', '1') === '1';
+        $activeShift   = $shiftsEnabled ? PosShift::active() : null;
+        if ($shiftsEnabled && !$activeShift) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'يجب فتح شفت باسم الموظف أولاً قبل إتمام أي فاتورة.'], 422);
+            }
             session()->flash('error', 'يجب فتح شفت باسم الموظف أولاً قبل إتمام أي فاتورة.');
             return redirect()->route('pos');
         }
@@ -598,7 +788,7 @@ class posController extends Controller
 
             $order = Order::create([
                 'user_id'          => $request->customer_id,
-                'shift_id'         => $activeShift->id,
+                'shift_id'         => $shiftsEnabled ? $activeShift?->id : null,
                 'product_id'       => $firstProduct['id'],
                 'total_price'      => $request->total_price,
                 'status'           => 'completed',
@@ -1190,6 +1380,13 @@ class posController extends Controller
             'created_at' => 'nullable|date',
             'edit_idempotency_key' => 'nullable|string|max:64',
         ]);
+
+        if ($minPriceError = $this->validateMinPrices($request->items)) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $minPriceError, 'errors' => ['items' => [$minPriceError]]], 422);
+            }
+            return redirect()->route('pos')->with('error', $minPriceError);
+        }
 
         // ══════════════════════════════════════════════════════════════════════
         // LAYER 1: Edit Idempotency Key — يمنع تكرار نفس التعديل

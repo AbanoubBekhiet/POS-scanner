@@ -8,6 +8,8 @@ createInertiaApp({
         return pages[`./features/${name}.jsx`].default
     },
     setup({ el, App, props }) {
-        createRoot(el).render(<App {...props} />)
+        if (el) {
+            createRoot(el).render(<App {...props} />)
+        }
     },
 })

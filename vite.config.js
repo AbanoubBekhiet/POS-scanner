@@ -8,7 +8,7 @@ import inertia from '@inertiajs/vite';
 export default defineConfig({
     plugins: [
         react(),
-        inertia(),
+        inertia({ ssr: false }),
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.jsx'],
             refresh: false,

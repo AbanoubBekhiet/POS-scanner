@@ -14,6 +14,10 @@ class Product extends Model implements HasMedia
         'name',
         'barcode',
         'price',
+        'wholesale_price',
+        'retail_price',
+        'super_wholesale_price',
+        'min_price',
         'cost_price',
         'description',
         'stock',
@@ -24,10 +28,14 @@ class Product extends Model implements HasMedia
     ];
 
     protected $casts = [
-        'price'      => 'float',
-        'cost_price' => 'float',
-        'stock'      => 'float',
-        'is_hidden'  => 'boolean',
+        'price'                 => 'float',
+        'wholesale_price'       => 'decimal:2',
+        'retail_price'          => 'decimal:2',
+        'super_wholesale_price' => 'decimal:2',
+        'min_price'             => 'decimal:2',
+        'cost_price'            => 'float',
+        'stock'                 => 'float',
+        'is_hidden'             => 'boolean',
     ];
 
     public function scopeVisible($query)
@@ -57,6 +65,34 @@ class Product extends Model implements HasMedia
                 $product->barcode = $normalized;
             }
         });
+
+        static::saving(function (Product $product) {
+            if ($product->isDirty('wholesale_price') && $product->wholesale_price !== null) {
+                $product->price = $product->wholesale_price;
+            } elseif ($product->isDirty('price') && $product->price !== null) {
+                $product->wholesale_price = $product->price;
+            } elseif ($product->wholesale_price === null && $product->price !== null) {
+                $product->wholesale_price = $product->price;
+            }
+        });
+    }
+
+    /**
+     * Return all product pricing fields normalized as floats or null (no app_price tier).
+     *
+     * @return array<string, float|null>
+     */
+    public function toPricingArray(): array
+    {
+        $wholesale = $this->wholesale_price !== null ? floatval($this->wholesale_price) : floatval($this->price);
+
+        return [
+            'price'                 => $wholesale,
+            'wholesale_price'       => $wholesale,
+            'retail_price'          => $this->retail_price !== null ? floatval($this->retail_price) : null,
+            'super_wholesale_price' => $this->super_wholesale_price !== null ? floatval($this->super_wholesale_price) : null,
+            'min_price'             => $this->min_price !== null ? floatval($this->min_price) : null,
+        ];
     }
 
     /**

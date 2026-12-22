@@ -1,5 +1,13 @@
 import { router } from '@inertiajs/react'
-import { AlertTriangle, ArrowLeft, CheckCircle } from 'lucide-react'
+import {
+    AlertTriangle,
+    ArrowLeft,
+    CheckCircle,
+    Package,
+    Users,
+    Truck,
+    UserCheck,
+} from 'lucide-react'
 import AppLayout from '../../shared/layouts/AppLayout'
 import TopProducts from './components/TopProducts'
 import SalesChart from './components/SalesChart'
@@ -8,6 +16,7 @@ export default function DashboardIndex({
     salesData       = [],
     topProducts     = [],
     recentOrders    = [],
+    quickStats      = {},
     lowStockSummary = { total: 0, out_of_stock: 0, near_empty: 0, items: [] },
 }) {
     const hasLowStock = (lowStockSummary?.total ?? 0) > 0
@@ -16,10 +25,53 @@ export default function DashboardIndex({
         router.get('/products', { stock_filter: 'low_stock' })
     }
 
+    const statCards = [
+        {
+            key: 'products',
+            label: 'إجمالي المنتجات',
+            value: Number(quickStats?.products_count ?? 0).toLocaleString('en-US'),
+            sub: `${Number(quickStats?.categories_count ?? 0).toLocaleString('en-US')} قسم`,
+            href: '/products',
+            icon: Package,
+            iconBg: 'bg-[#EEF4F1]',
+            iconColor: 'text-[#2E5A44]',
+        },
+        {
+            key: 'customers',
+            label: 'إجمالي العملاء',
+            value: Number(quickStats?.customers_count ?? 0).toLocaleString('en-US'),
+            sub: 'عميل مسجل',
+            href: '/customers',
+            icon: Users,
+            iconBg: 'bg-[#EFF6FF]',
+            iconColor: 'text-[#1D4ED8]',
+        },
+        {
+            key: 'suppliers',
+            label: 'إجمالي الموردين',
+            value: Number(quickStats?.suppliers_count ?? 0).toLocaleString('en-US'),
+            sub: 'مورد مسجل',
+            href: '/suppliers',
+            icon: Truck,
+            iconBg: 'bg-[#F3E8FF]',
+            iconColor: 'text-[#6B21A8]',
+        },
+        {
+            key: 'employees',
+            label: 'الموظفون النشطون',
+            value: Number(quickStats?.active_employees_count ?? 0).toLocaleString('en-US'),
+            sub: `من أصل ${Number(quickStats?.total_employees_count ?? 0).toLocaleString('en-US')} موظف`,
+            href: '/employees',
+            icon: UserCheck,
+            iconBg: 'bg-[#F4F3EF]',
+            iconColor: 'text-[#3C3A33]',
+        },
+    ]
+
     return (
         <AppLayout title="لوحة التحكم" subtitle="أهلاً بك مجدداً! إليك نظرة سريعة على أداء المتجر.">
             {/* Top Low-Stock Alert Banner (before charts) */}
-            <div className="mb-6" dir="rtl">
+            <div className="mb-4" dir="rtl">
                 <button
                     type="button"
                     onClick={goToLowStock}
@@ -91,6 +143,38 @@ export default function DashboardIndex({
                         </div>
                     )}
                 </button>
+            </div>
+
+            {/* Quick Summary KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6" dir="rtl">
+                {statCards.map((card) => {
+                    const Icon = card.icon
+                    return (
+                        <button
+                            key={card.key}
+                            type="button"
+                            onClick={() => router.visit(card.href)}
+                            className="bg-white rounded-2xl border border-[#EAE8E2] p-3.5 text-right hover:border-[#ADCBBB] hover:shadow-sm transition-all cursor-pointer flex items-start justify-between gap-2.5 group"
+                        >
+                            <div className="min-w-0 flex-1">
+                                <span className="text-[11px] font-bold text-[#7C7870] block truncate">
+                                    {card.label}
+                                </span>
+                                <span className="text-xl font-black text-[#1A2D23] mt-1 block leading-tight tabular-nums">
+                                    {card.value}
+                                </span>
+                                <span className="text-[10px] font-semibold text-[#9A978F] mt-1 block truncate">
+                                    {card.sub}
+                                </span>
+                            </div>
+                            <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-105 ${card.iconBg} ${card.iconColor}`}
+                            >
+                                <Icon className="w-4 h-4" />
+                            </div>
+                        </button>
+                    )
+                })}
             </div>
 
             {/* Charts Row */}

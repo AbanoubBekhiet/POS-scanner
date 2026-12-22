@@ -563,13 +563,9 @@ class SuppliersController extends Controller
             ->values()
             ->take(5);
 
-        // Paginated list
+        // Paginated list (ordered by updated_at descending)
         $query = Supplier::select('suppliers.*')
-            ->with(['transactions'])
-            ->addSelect([
-                'abs_balance' => SupplierTransaction::selectRaw('ABS(COALESCE(SUM(amount), 0))')
-                    ->whereColumn('supplier_id', 'suppliers.id')
-            ]);
+            ->with(['transactions']);
 
         if ($search) {
             $query->where(function ($q) use ($search) {
@@ -579,7 +575,7 @@ class SuppliersController extends Controller
             });
         }
 
-        $paginator = $query->orderByDesc('abs_balance')->latest('suppliers.id')->simplePaginate(20);
+        $paginator = $query->orderByDesc('suppliers.updated_at')->orderByDesc('suppliers.id')->simplePaginate(20);
 
         $suppliers = collect($paginator->items())->map(function ($s) {
             $balance = $s->transactions->sum('amount');

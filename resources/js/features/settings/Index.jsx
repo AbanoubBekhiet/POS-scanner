@@ -2,9 +2,9 @@ import { useState, useRef, useEffect } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import AppLayout from '../../shared/layouts/AppLayout'
 import ConfirmDialog from '../../shared/components/ConfirmDialog'
-import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2, User, Search, ChevronDown, Printer, Barcode, RefreshCw, EyeOff, ArrowLeft } from 'lucide-react'
+import { Store, Save, UploadCloud, X, CheckCircle, AlertCircle, Image as ImageIcon, Phone, FileText, Trash2, User, Search, ChevronDown, Printer, Barcode, RefreshCw, TrendingUp, Banknote, CreditCard, Tag, Clock } from 'lucide-react'
 
-export default function SettingsIndex({ settings = {}, customers = [], printers: initialPrinters = [], printersSource: initialPrintersSource = 'electron', hiddenProductsCount = 0 }) {
+export default function SettingsIndex({ settings = {}, customers = [], printers: initialPrinters = [], printersSource: initialPrintersSource = 'electron' }) {
     const { flash, errors } = usePage().props
 
     const [receiptBanner, setReceiptBanner]       = useState(settings.receipt_banner ?? 'معرض الباشا')
@@ -25,6 +25,11 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
     const [defaultReceiptPrinter, setDefaultReceiptPrinter] = useState(settings.default_receipt_printer || '')
     const [receiptPaperSize, setReceiptPaperSize]           = useState(settings.receipt_paper_size || 'A5')
     const [barcodePaperSize, setBarcodePaperSize]           = useState(settings.barcode_paper_size || '80mm')
+    const [posDefaultPaymentType, setPosDefaultPaymentType] = useState(settings.pos_default_payment_type || 'آجل')
+    const [posDefaultPriceTier, setPosDefaultPriceTier]     = useState(settings.pos_default_price_tier || 'wholesale')
+    const [posShowProfit, setPosShowProfit]                 = useState(Boolean(settings.pos_show_profit))
+    const [posAutoPrint, setPosAutoPrint]                   = useState(Boolean(settings.pos_auto_print))
+    const [posShiftsEnabled, setPosShiftsEnabled]           = useState(settings.pos_shifts_enabled !== false)
 
     const [logoFile, setLogoFile]       = useState(null)
     const [logoPreview, setLogoPreview] = useState(settings.receipt_logo_url || null)
@@ -47,6 +52,11 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
         setDefaultReceiptPrinter(settings.default_receipt_printer || '')
         setReceiptPaperSize(settings.receipt_paper_size || 'A5')
         setBarcodePaperSize(settings.barcode_paper_size || '80mm')
+        setPosDefaultPaymentType(settings.pos_default_payment_type || 'آجل')
+        setPosDefaultPriceTier(settings.pos_default_price_tier || 'wholesale')
+        setPosShowProfit(Boolean(settings.pos_show_profit))
+        setPosAutoPrint(Boolean(settings.pos_auto_print))
+        setPosShiftsEnabled(settings.pos_shifts_enabled !== false)
     }, [settings, customers])
 
     useEffect(() => {
@@ -130,6 +140,11 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
             default_receipt_printer: defaultReceiptPrinter,
             receipt_paper_size: receiptPaperSize,
             barcode_paper_size: barcodePaperSize,
+            pos_default_payment_type: posDefaultPaymentType,
+            pos_default_price_tier: posDefaultPriceTier,
+            pos_show_profit: posShowProfit ? '1' : '0',
+            pos_auto_print: posAutoPrint ? '1' : '0',
+            pos_shifts_enabled: posShiftsEnabled ? '1' : '0',
             receipt_logo: logoFile,
             remove_logo: logoRemoved && !logoFile ? '1' : '0',
             reset_default_logo: (logoPreview === '/images/receipt-logo.png' && !logoFile) ? '1' : '0',
@@ -140,6 +155,7 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
                 setLogoFile(null)
                 setLogoRemoved(false)
                 if (fileRef.current) fileRef.current.value = ''
+                router.reload({ only: ['appSettings'] })
             },
             onFinish: () => setProcessing(false),
         })
@@ -756,6 +772,168 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
                     </div>
 
 
+                    {/* POS Settings Card */}
+                    <div className="mt-6 bg-white rounded-3xl border border-[#EAE8E2] p-5 sm:p-6 space-y-5">
+                        <div className="flex items-center gap-3 pb-4 border-b border-[#F0EDE8]">
+                            <div className="w-10 h-10 rounded-2xl bg-[#EEF4F1] flex items-center justify-center text-[#2E5A44]">
+                                <Store className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h3 className="text-base font-bold text-[#1A2D23]">إعدادات شاشة المبيعات (POS)</h3>
+                                <p className="text-xs text-[#9A978F]">تخصيص القيم الافتراضية وسلوك الطباعة وإظهار الأرباح</p>
+                            </div>
+                        </div>
+
+                        {/* Default Payment Type */}
+                        <div>
+                            <label className="flex items-center gap-2 text-sm font-bold mb-2 text-[#1A2D23]">
+                                <Banknote className="w-4 h-4 text-[#2E5A44]" />
+                                نوع البيع الافتراضي للفاتورة
+                            </label>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setPosDefaultPaymentType('كاش')}
+                                    className={`flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold border-2 transition-all cursor-pointer ${
+                                        posDefaultPaymentType === 'كاش'
+                                            ? 'bg-[#2E5A44] text-white border-[#2E5A44] shadow-sm'
+                                            : 'bg-white text-[#5C5950] border-[#E2E0DA] hover:bg-[#FAF9F6]'
+                                    }`}
+                                >
+                                    <Banknote className="w-4 h-4" />
+                                    كاش
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPosDefaultPaymentType('آجل')}
+                                    className={`flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold border-2 transition-all cursor-pointer ${
+                                        posDefaultPaymentType === 'آجل'
+                                            ? 'bg-[#C0392B] text-white border-[#C0392B] shadow-sm'
+                                            : 'bg-white text-[#5C5950] border-[#E2E0DA] hover:bg-[#FAF9F6]'
+                                    }`}
+                                >
+                                    <CreditCard className="w-4 h-4" />
+                                    آجل
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Default Price Tier (no app tier) */}
+                        <div>
+                            <label className="flex items-center gap-2 text-sm font-bold mb-2 text-[#1A2D23]">
+                                <Tag className="w-4 h-4 text-[#2E5A44]" />
+                                السعر الافتراضي في الـ POS
+                            </label>
+                            <div className="grid grid-cols-3 gap-2">
+                                {[
+                                    { value: 'wholesale', label: 'جملة' },
+                                    { value: 'super_wholesale', label: 'جملة الجملة' },
+                                    { value: 'retail', label: 'تجزئة' },
+                                ].map((tier) => {
+                                    const active = posDefaultPriceTier === tier.value
+                                    return (
+                                        <button
+                                            key={tier.value}
+                                            type="button"
+                                            onClick={() => setPosDefaultPriceTier(tier.value)}
+                                            className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+                                                active
+                                                    ? 'bg-[#2E5A44] text-white border-[#2E5A44] shadow-sm'
+                                                    : 'bg-white text-[#1A2D23] border-[#E2E0DA] hover:bg-[#F4F3EF]'
+                                            }`}
+                                        >
+                                            {tier.label}
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Toggles */}
+                        <div className="space-y-3 pt-2 border-t border-[#F0EDE8]">
+                            <div className="flex items-center justify-between gap-4 p-3 rounded-2xl bg-[#FAF9F6] border border-[#EAE8E2]">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-xl bg-white border border-[#EAE8E2] flex items-center justify-center text-[#2E5A44]">
+                                        <TrendingUp className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <p className="text-sm font-bold text-[#1A2D23]">إظهار مكسب الفاتورة في الـ POS</p>
+                                        <p className="text-[11px] text-[#9A978F]">يتيح للأدمن إظهار أو إخفاء صافي أرباح السلة أثناء البيع</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={posShowProfit}
+                                    onClick={() => setPosShowProfit((v) => !v)}
+                                    className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer flex-shrink-0 ${
+                                        posShowProfit ? 'bg-[#2E5A44]' : 'bg-[#D6D4CE]'
+                                    }`}
+                                >
+                                    <span
+                                        className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                                            posShowProfit ? 'left-1' : 'right-1'
+                                        }`}
+                                    />
+                                </button>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 p-3 rounded-2xl bg-[#FAF9F6] border border-[#EAE8E2]">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-xl bg-white border border-[#EAE8E2] flex items-center justify-center text-[#2E5A44]">
+                                        <Printer className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <p className="text-sm font-bold text-[#1A2D23]">طباعة الفاتورة تلقائياً بعد إتمام الطلب</p>
+                                        <p className="text-[11px] text-[#9A978F]">عند التفعيل يتم إرسال الفاتورة للطباعة فوراً بدون فتح المعاينة</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={posAutoPrint}
+                                    onClick={() => setPosAutoPrint((v) => !v)}
+                                    className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer flex-shrink-0 ${
+                                        posAutoPrint ? 'bg-[#2E5A44]' : 'bg-[#D6D4CE]'
+                                    }`}
+                                >
+                                    <span
+                                        className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                                            posAutoPrint ? 'left-1' : 'right-1'
+                                        }`}
+                                    />
+                                </button>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 p-3 rounded-2xl bg-[#FAF9F6] border border-[#EAE8E2]">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-xl bg-white border border-[#EAE8E2] flex items-center justify-center text-[#2E5A44]">
+                                        <Clock className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <p className="text-sm font-bold text-[#1A2D23]">العمل بنظام الشفتات في الـ POS</p>
+                                        <p className="text-[11px] text-[#9A978F]">عند التعطيل لن تظهر نافذة بدء الشفت عند فتح الـ POS ولن يُشترط فتح شفت لإتمام الفواتير</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={posShiftsEnabled}
+                                    onClick={() => setPosShiftsEnabled((v) => !v)}
+                                    className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer flex-shrink-0 ${
+                                        posShiftsEnabled ? 'bg-[#2E5A44]' : 'bg-[#D6D4CE]'
+                                    }`}
+                                >
+                                    <span
+                                        className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                                            posShiftsEnabled ? 'left-1' : 'right-1'
+                                        }`}
+                                    />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     {/* Actions */}
                     <div className="flex justify-end items-center border-t border-[#EAE8E2] pt-6 mt-6">
                         <button
@@ -769,34 +947,6 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
                         </button>
                     </div>
                 </form>
-
-                {/* Hidden Products Section */}
-                <div className="mt-6 bg-white rounded-3xl border border-[#EAE8E2] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-2xl bg-[#F4F3EF] flex items-center justify-center text-[#5C5950]">
-                            <EyeOff className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h3 className="text-sm font-bold text-[#1A2D23]">المنتجات المخفية</h3>
-                                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#EEF4F1] text-[#2E5A44]">
-                                    {hiddenProductsCount} منتج
-                                </span>
-                            </div>
-                            <p className="text-xs text-[#9A978F] mt-0.5">
-                                عرض وإدارة المنتجات المخفية من شاشة البيع (POS) والموردين دون حذفها من الفواتير
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => router.visit('/hidden-products')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#2E5A44] text-white hover:opacity-90 transition-all cursor-pointer"
-                    >
-                        <span>فتح المنتجات المخفية</span>
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
-                </div>
             </div>
 
         </AppLayout>

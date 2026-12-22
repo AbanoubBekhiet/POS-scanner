@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
+    protected $touches = ['user'];
+
     protected $fillable = [
         'user_id',
         'shift_id',

@@ -1,5 +1,5 @@
 import { useForm, usePage, Link } from '@inertiajs/react'
-import { Leaf, Lock, Phone } from 'lucide-react'
+import { Lock, Phone } from 'lucide-react'
 
 export default function Login() {
     const { errors, flash } = usePage().props
@@ -29,12 +29,11 @@ export default function Login() {
             >
                 {/* Brand / Logo */}
                 <div className="flex flex-col items-center text-center mb-6">
-                    <div
-                        className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4 shadow-md"
-                        style={{ backgroundColor: '#2E5A44' }}
-                    >
-                        <Leaf className="w-7 h-7 text-white animate-pulse" />
-                    </div>
+                    <img
+                        src="/images/brand-logo.jpg"
+                        alt="أبو الدهب"
+                        className="w-16 h-16 rounded-full object-contain mb-4 shadow-md bg-white p-0.5 border border-[#EAE8E2]"
+                    />
                     <h1
                         className="text-2xl font-bold tracking-tight"
                         style={{ color: '#2E5A44', fontFamily: 'Literata, serif' }}

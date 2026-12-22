@@ -112,6 +112,7 @@ export function useBarcodeScanner({ enabled = true, searchInputRef, onScan }) {
         if (!enabled) return
 
         const SCAN_KEY_INTERVAL_MS = 180
+        const SEARCH_BURST_INTERVAL_MS = 55
         const GLOBAL_RESET_GAP_MS = 350
         const NO_ENTER_MIN_LENGTH = 6
         const NO_ENTER_TIMEOUT_MS = 220
@@ -222,9 +223,10 @@ export function useBarcodeScanner({ enabled = true, searchInputRef, onScan }) {
                 const currentVal = normalizeBarcode(searchEl.value)
                 const burstCode = normalizeBarcode(searchBurst.burstChars.join(''))
                 const effectiveVal = currentVal || burstCode
-                const isTabSubmit = e.key === 'Tab' && (searchBurst.isBurst || effectiveVal.length >= 4)
+                const looksLikeBarcode = /^[A-Za-z0-9\-_.:/\[\]]{4,}$/.test(effectiveVal)
+                const isTabSubmit = e.key === 'Tab' && (searchBurst.isBurst || looksLikeBarcode)
 
-                if (submitKey || isTabSubmit) {
+                if ((submitKey || isTabSubmit) && (searchBurst.isBurst || looksLikeBarcode)) {
                     if (!effectiveVal) {
                         resetSearchBurst()
                         return
@@ -256,18 +258,18 @@ export function useBarcodeScanner({ enabled = true, searchInputRef, onScan }) {
                     const now = performance.now()
                     const delta = now - searchBurst.lastTime
 
-                    if (searchBurst.lastTime > 0 && delta <= SCAN_KEY_INTERVAL_MS) {
+                    if (searchBurst.lastTime > 0 && delta <= SEARCH_BURST_INTERVAL_MS && ch !== ' ') {
                         searchBurst.fastCount += 1
                         searchBurst.burstChars.push(ch)
                         searchBurst.fallbackChars.push(ascii || ch)
-                        if (searchBurst.fastCount >= 3) {
+                        if (searchBurst.fastCount >= 4) {
                             searchBurst.isBurst = true
                         }
                     } else {
-                        searchBurst.fastCount = 1
+                        searchBurst.fastCount = ch === ' ' ? 0 : 1
                         searchBurst.isBurst = false
-                        searchBurst.burstChars = [ch]
-                        searchBurst.fallbackChars = [ascii || ch]
+                        searchBurst.burstChars = ch === ' ' ? [] : [ch]
+                        searchBurst.fallbackChars = ch === ' ' ? [] : [ascii || ch]
                     }
                     searchBurst.lastTime = now
 
@@ -277,8 +279,8 @@ export function useBarcodeScanner({ enabled = true, searchInputRef, onScan }) {
                         const snapshotFallback = searchBurst.fallbackChars.join('')
                         searchBurst.autoTimer = setTimeout(() => {
                             const latestVal = normalizeBarcode(searchEl?.value)
-                            // If the input was already cleared (e.g. by autoMatch or Enter), skip
-                            if (!latestVal) {
+                            // If the input was already cleared (e.g. by autoMatch or Enter) or has spaces (human search), skip
+                            if (!latestVal || /\s/.test(latestVal)) {
                                 resetSearchBurst()
                                 return
                             }

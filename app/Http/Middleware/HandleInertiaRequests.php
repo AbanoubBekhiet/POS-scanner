@@ -94,34 +94,55 @@ class HandleInertiaRequests extends Middleware
             $defaultReceiptPrinter = (string) \App\Models\Setting::get('default_receipt_printer', '');
             $receiptPaperSize      = \App\Models\Setting::normalizeReceiptPaperSize(\App\Models\Setting::get('receipt_paper_size', 'A5'));
             $barcodePaperSize      = \App\Models\Setting::normalizeBarcodePaperSize(\App\Models\Setting::get('barcode_paper_size', '80mm'));
+            $posDefaultPaymentType = \App\Models\Setting::get('pos_default_payment_type', 'آجل');
+            if (!in_array($posDefaultPaymentType, ['كاش', 'آجل'], true)) {
+                $posDefaultPaymentType = 'آجل';
+            }
+            $posDefaultPriceTier = \App\Models\Setting::get('pos_default_price_tier', 'wholesale');
+            if (!in_array($posDefaultPriceTier, ['wholesale', 'super_wholesale', 'retail'], true)) {
+                $posDefaultPriceTier = 'wholesale';
+            }
+            $posShowProfit = \App\Models\Setting::get('pos_show_profit', '0') === '1';
+            $posAutoPrint  = \App\Models\Setting::get('pos_auto_print', '0') === '1';
+            $posShiftsEnabled = \App\Models\Setting::get('pos_shifts_enabled', '1') === '1';
             return [
-                'receipt_banner'          => $receiptBanner,
-                'receipt_name'            => $receiptName,
-                'receipt_logo_url'        => $receiptLogoUrl,
-                'receipt_logo_base64'     => $receiptLogoBase64,
+                'receipt_banner'           => $receiptBanner,
+                'receipt_name'             => $receiptName,
+                'receipt_logo_url'         => $receiptLogoUrl,
+                'receipt_logo_base64'      => $receiptLogoBase64,
 
-                'phone1'                  => $phone1,
-                'phone2'                  => $phone2,
-                'default_customer_id'     => $defaultCustomerId ? (int) $defaultCustomerId : null,
-                'default_barcode_printer' => $defaultBarcodePrinter,
-                'default_receipt_printer' => $defaultReceiptPrinter,
-                'receipt_paper_size'      => $receiptPaperSize,
-                'barcode_paper_size'      => $barcodePaperSize,
+                'phone1'                   => $phone1,
+                'phone2'                   => $phone2,
+                'default_customer_id'      => $defaultCustomerId ? (int) $defaultCustomerId : null,
+                'default_barcode_printer'  => $defaultBarcodePrinter,
+                'default_receipt_printer'  => $defaultReceiptPrinter,
+                'receipt_paper_size'       => $receiptPaperSize,
+                'barcode_paper_size'       => $barcodePaperSize,
+                'pos_default_payment_type' => $posDefaultPaymentType,
+                'pos_default_price_tier'   => $posDefaultPriceTier,
+                'pos_show_profit'          => $posShowProfit,
+                'pos_auto_print'           => $posAutoPrint,
+                'pos_shifts_enabled'       => $posShiftsEnabled,
             ];
         } catch (\Exception $e) {
             return [
-                'receipt_banner'          => 'معرض الباشا',
-                'receipt_name'            => 'أبو الدهب',
-                'receipt_logo_url'        => null,
-                'receipt_logo_base64'     => null,
+                'receipt_banner'           => 'معرض الباشا',
+                'receipt_name'             => 'أبو الدهب',
+                'receipt_logo_url'         => null,
+                'receipt_logo_base64'      => null,
 
-                'phone1'                  => '',
-                'phone2'                  => '',
-                'default_customer_id'     => null,
-                'default_barcode_printer' => '',
-                'default_receipt_printer' => '',
-                'receipt_paper_size'      => 'A5',
-                'barcode_paper_size'      => '80mm',
+                'phone1'                   => '',
+                'phone2'                   => '',
+                'default_customer_id'      => null,
+                'default_barcode_printer'  => '',
+                'default_receipt_printer'  => '',
+                'receipt_paper_size'       => 'A5',
+                'barcode_paper_size'       => '80mm',
+                'pos_default_payment_type' => 'آجل',
+                'pos_default_price_tier'   => 'wholesale',
+                'pos_show_profit'          => false,
+                'pos_auto_print'           => false,
+                'pos_shifts_enabled'       => true,
             ];
         }
     }

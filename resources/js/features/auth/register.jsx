@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useForm, usePage } from '@inertiajs/react'
-import { Leaf, User, Store, Mail, Lock, CheckCircle2, Phone, UploadCloud, X, Image as ImageIcon } from 'lucide-react'
+import { User, Store, Mail, Lock, CheckCircle2, Phone, UploadCloud, X, Image as ImageIcon } from 'lucide-react'
 
 const inputCls = "w-full pl-4 pr-11 py-2.5 rounded-xl transition-all duration-200 focus:outline-none text-sm font-semibold"
 const inputStyle = { backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }
@@ -73,12 +73,11 @@ export default function Register() {
             >
                 {/* Brand / Logo */}
                 <div className="flex flex-col items-center text-center mb-8">
-                    <div
-                        className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4 shadow-md"
-                        style={{ backgroundColor: '#2E5A44' }}
-                    >
-                        <Leaf className="w-7 h-7 text-white animate-pulse" />
-                    </div>
+                    <img
+                        src="/images/brand-logo.jpg"
+                        alt="أبو الدهب"
+                        className="w-16 h-16 rounded-full object-contain mb-4 shadow-md bg-white p-0.5 border border-[#EAE8E2]"
+                    />
                     <h1 className="text-2xl font-bold tracking-tight" style={{ color: '#2E5A44', fontFamily: 'Literata, serif' }}>
                         تهيئة النظام لأول مرة
                     </h1>

@@ -83,7 +83,7 @@ class ProductsController extends Controller
                 'id'                      => $product->id,
                 'name'                    => $product->name,
                 'barcode'                 => $product->barcode,
-                'price'                   => floatval($product->price),
+                ...$product->toPricingArray(),
                 'cost_price'              => floatval($product->cost_price),
                 'description'             => $product->description,
                 'stock'                   => floatval($product->stock),
@@ -225,47 +225,67 @@ class ProductsController extends Controller
         $normalizedBarcode = Product::normalizeBarcode($request->input('barcode'));
         $request->merge(['barcode' => $normalizedBarcode]);
 
+        $nullableFields = ['retail_price', 'super_wholesale_price', 'min_price', 'wholesale_price', 'price'];
+        foreach ($nullableFields as $field) {
+            if ($request->input($field) === '') {
+                $request->merge([$field => null]);
+            }
+        }
+
         $request->validate([
-            'name'                   => 'required|string|max:255',
-            'barcode'                => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')],
-            'price'                  => 'required|numeric|min:0',
-            'cost_price'             => 'nullable|numeric|min:0',
-            'stock'                  => 'required|numeric',
-            'unit'                   => 'required|exists:units,name',
-            'number_of_items_in_unit'=> 'required|integer|min:1',
-            'category_id'            => 'required|exists:categories,id',
-            'description'            => 'nullable|string',
-            'image'                  => 'nullable',
+            'name'                    => 'required|string|max:255',
+            'barcode'                 => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')],
+            'price'                   => 'required_without:wholesale_price|nullable|numeric|min:0',
+            'wholesale_price'         => 'required_without:price|nullable|numeric|min:0',
+            'retail_price'            => 'nullable|numeric|min:0',
+            'super_wholesale_price'   => 'nullable|numeric|min:0',
+            'min_price'               => 'nullable|numeric|min:0',
+            'cost_price'              => 'nullable|numeric|min:0',
+            'stock'                   => 'required|numeric',
+            'unit'                    => 'required|exists:units,name',
+            'number_of_items_in_unit' => 'required|integer|min:1',
+            'category_id'             => 'required|exists:categories,id',
+            'description'             => 'nullable|string',
+            'image'                   => 'nullable',
         ], [
             'barcode.unique' => 'هذا الباركود مستخدم بالفعل لمنتج آخر!',
         ]);
-        
-        if ($request->cost_price > 0 && $request->price < $request->cost_price) {
+
+        $wholesalePrice = floatval($request->input('wholesale_price') ?? $request->input('price') ?? 0);
+        $costPrice = floatval($request->input('cost_price') ?? 0);
+
+        if ($costPrice > 0 && $wholesalePrice < $costPrice) {
             throw \Illuminate\Validation\ValidationException::withMessages([
-                'price' => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
+                'wholesale_price' => 'سعر الجملة (البيع) لا يمكن أن يكون أقل من سعر التكلفة!',
+                'price'           => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
             ]);
         }
-        
-        if($request->cost_price == 0){
+
+        if ($costPrice == 0) {
             session()->flash('error', 'سعر التكلفة يجب أن يكون أكبر من 0!');
             return redirect()->back();
         }
+
         $product = Product::create([
-            'name'                   => $request->name,
-            'barcode'                => $normalizedBarcode,
-            'price'                  => $request->price,
-            'cost_price'             => $request->cost_price ?? 0,
-            'stock'                  => $request->stock,
-            'unit'                   => $request->unit,
-            'number_of_items_in_unit'=> $request->number_of_items_in_unit,
-            'category_id'            => $request->category_id,
-            'description'            => $request->description,
+            'name'                    => $request->name,
+            'barcode'                 => $normalizedBarcode,
+            'price'                   => $wholesalePrice,
+            'wholesale_price'         => $wholesalePrice,
+            'retail_price'            => $request->input('retail_price'),
+            'super_wholesale_price'   => $request->input('super_wholesale_price'),
+            'min_price'               => $request->input('min_price'),
+            'cost_price'              => $costPrice,
+            'stock'                   => $request->stock,
+            'unit'                    => $request->unit,
+            'number_of_items_in_unit' => $request->number_of_items_in_unit,
+            'category_id'             => $request->category_id,
+            'description'             => $request->description,
         ]);
-        
+
         if ($request->hasFile('image')) {
             $product->addMediaFromRequest('image')->toMediaCollection('products');
         }
-        
+
         session()->flash('success', 'تم إضافة المنتج بنجاح!');
         return redirect()->route('products');
     }
@@ -274,38 +294,57 @@ class ProductsController extends Controller
         $normalizedBarcode = Product::normalizeBarcode($request->input('barcode'));
         $request->merge(['barcode' => $normalizedBarcode]);
 
+        $nullableFields = ['retail_price', 'super_wholesale_price', 'min_price', 'wholesale_price', 'price'];
+        foreach ($nullableFields as $field) {
+            if ($request->input($field) === '') {
+                $request->merge([$field => null]);
+            }
+        }
+
         $request->validate([
-            'name'                   => 'required|string|max:255',
-            'barcode'                => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->ignore($id)],
-            'price'                  => 'required|numeric|min:0',
-            'cost_price'             => 'nullable|numeric|min:0',
-            'stock'                  => 'required|numeric',
-            'unit'                   => 'required|exists:units,name',
-            'number_of_items_in_unit'=> 'required|integer|min:1',
-            'category_id'            => 'required|exists:categories,id',
-            'description'            => 'nullable|string',
-            'image'                  => 'nullable',
+            'name'                    => 'required|string|max:255',
+            'barcode'                 => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->ignore($id)],
+            'price'                   => 'required_without:wholesale_price|nullable|numeric|min:0',
+            'wholesale_price'         => 'required_without:price|nullable|numeric|min:0',
+            'retail_price'            => 'nullable|numeric|min:0',
+            'super_wholesale_price'   => 'nullable|numeric|min:0',
+            'min_price'               => 'nullable|numeric|min:0',
+            'cost_price'              => 'nullable|numeric|min:0',
+            'stock'                   => 'required|numeric',
+            'unit'                    => 'required|exists:units,name',
+            'number_of_items_in_unit' => 'required|integer|min:1',
+            'category_id'             => 'required|exists:categories,id',
+            'description'             => 'nullable|string',
+            'image'                   => 'nullable',
         ], [
             'barcode.unique' => 'هذا الباركود مستخدم بالفعل لمنتج آخر!',
         ]);
 
-        if ($request->cost_price > 0 && $request->price < $request->cost_price) {
+        $wholesalePrice = floatval($request->input('wholesale_price') ?? $request->input('price') ?? 0);
+        $costPrice = floatval($request->input('cost_price') ?? 0);
+
+        if ($costPrice > 0 && $wholesalePrice < $costPrice) {
             throw \Illuminate\Validation\ValidationException::withMessages([
-                'price' => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
+                'wholesale_price' => 'سعر الجملة (البيع) لا يمكن أن يكون أقل من سعر التكلفة!',
+                'price'           => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
             ]);
         }
-        
+
         $product = Product::findOrFail($id);
         $product->update([
-            'name'                   => $request->name,
-            'barcode'                => $normalizedBarcode ?: ($product->barcode ?: Product::generateUniqueBarcode($product->id)),
-            'price'                  => $request->price,
-            'cost_price'             => $request->cost_price ?? 0,
-            'stock'                  => $request->stock,
-            'unit'                   => $request->unit,
-            'number_of_items_in_unit'=> $request->number_of_items_in_unit,
-            'category_id'            => $request->category_id,
-            'description'            => $request->description,
+            'name'                    => $request->name,
+            'barcode'                 => $normalizedBarcode ?: ($product->barcode ?: Product::generateUniqueBarcode($product->id)),
+            'price'                   => $wholesalePrice,
+            'wholesale_price'         => $wholesalePrice,
+            'retail_price'            => $request->input('retail_price'),
+            'super_wholesale_price'   => $request->input('super_wholesale_price'),
+            'min_price'               => $request->input('min_price'),
+            'cost_price'              => $costPrice,
+            'stock'                   => $request->stock,
+            'unit'                    => $request->unit,
+            'number_of_items_in_unit' => $request->number_of_items_in_unit,
+            'category_id'             => $request->category_id,
+            'description'             => $request->description,
         ]);
         
         if ($request->hasFile('image')) {

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class CustomerTransaction extends Model
 {
+    protected $touches = ['user'];
+
     protected $fillable = [
         'user_id',
         'order_id',

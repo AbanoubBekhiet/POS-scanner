@@ -9,6 +9,7 @@ import CategoryFilter from './components/CategoryFilter'
 import ExportModal from './components/ExportModal'
 import BarcodeModal from './components/BarcodeModal'
 import ProductSuppliesModal from './components/ProductSuppliesModal'
+import ProductPricingFields from './components/ProductPricingFields'
 import { Plus, LayoutGrid, List, Edit2, Trash2, X, Image as ImageIcon, UploadCloud, Info, Download, FileOutput, Eye, EyeOff, AlertTriangle, Truck, Barcode, Wand2, History } from 'lucide-react'
 
 function BarcodeField({ value, error, onChange, onGenerate, generating }) {
@@ -250,6 +251,10 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         name: '',
         barcode: '',
         price: '',
+        wholesale_price: '',
+        retail_price: '',
+        super_wholesale_price: '',
+        min_price: '',
         cost_price: '',
         stock: '',
         unit: unitsList[0] || 'علبة',
@@ -295,6 +300,10 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
             name: '',
             barcode: '',
             price: '',
+            wholesale_price: '',
+            retail_price: '',
+            super_wholesale_price: '',
+            min_price: '',
             cost_price: '',
             stock: '',
             unit: unitsList[0] || 'علبة',
@@ -311,10 +320,15 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
     const openEditModal = (product) => {
         clearErrors()
         setEditingProduct(product)
+        const wholesale = product.wholesale_price ?? product.price ?? ''
         setData({
             name: product.name,
             barcode: product.barcode || '',
-            price: product.price,
+            price: wholesale,
+            wholesale_price: wholesale,
+            retail_price: product.retail_price ?? '',
+            super_wholesale_price: product.super_wholesale_price ?? '',
+            min_price: product.min_price ?? '',
             cost_price: product.cost_price || '',
             stock: product.stock,
             unit: product.unit,
@@ -329,8 +343,9 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
 
     const handleAddSubmit = (e) => {
         e.preventDefault()
-        if (parseFloat(data.price) < parseFloat(data.cost_price)) {
-            setError('price', 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!')
+        const wholesale = parseFloat(data.wholesale_price !== '' ? data.wholesale_price : data.price)
+        if (parseFloat(data.cost_price) > 0 && wholesale < parseFloat(data.cost_price)) {
+            setError('wholesale_price', 'سعر الجملة لا يمكن أن يكون أقل من سعر التكلفة!')
             return
         }
         post('/products', {
@@ -344,8 +359,9 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
 
     const handleEditSubmit = (e) => {
         e.preventDefault()
-        if (parseFloat(data.price) < parseFloat(data.cost_price)) {
-            setError('price', 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!')
+        const wholesale = parseFloat(data.wholesale_price !== '' ? data.wholesale_price : data.price)
+        if (parseFloat(data.cost_price) > 0 && wholesale < parseFloat(data.cost_price)) {
+            setError('wholesale_price', 'سعر الجملة لا يمكن أن يكون أقل من سعر التكلفة!')
             return
         }
         // استخدم router.post مع FormData عشان نضمن إرسال _search و _category_id
@@ -353,7 +369,11 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         formData.append('_method', 'PUT')
         formData.append('name', data.name)
         formData.append('barcode', data.barcode || '')
-        formData.append('price', data.price)
+        formData.append('price', wholesale)
+        formData.append('wholesale_price', wholesale)
+        formData.append('retail_price', data.retail_price ?? '')
+        formData.append('super_wholesale_price', data.super_wholesale_price ?? '')
+        formData.append('min_price', data.min_price ?? '')
         formData.append('cost_price', data.cost_price || 0)
         formData.append('stock', data.stock)
         formData.append('unit', data.unit)
@@ -585,7 +605,30 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                             <span className="text-xs text-[#B8B5AE]">—</span>
                                         )}
                                     </td>
-                                    <td className="px-4 py-1.5 text-xs sm:text-sm font-bold text-[#1A2D23]">{product.price.toFixed(2)}</td>
+                                    <td className="px-4 py-1.5">
+                                        <div className="text-xs sm:text-sm font-bold text-[#1A2D23] leading-tight">
+                                            {(product.wholesale_price ?? product.price).toFixed(2)}
+                                        </div>
+                                        {(product.retail_price != null || product.super_wholesale_price != null || product.min_price != null) && (
+                                            <div className="flex flex-wrap gap-1 mt-0.5">
+                                                {product.retail_price != null && (
+                                                    <span className="text-[9px] font-bold px-1.5 py-0 rounded bg-[#EFF6FF] text-[#1D4ED8]">
+                                                        تجزئة: {Number(product.retail_price).toFixed(2)}
+                                                    </span>
+                                                )}
+                                                {product.super_wholesale_price != null && (
+                                                    <span className="text-[9px] font-bold px-1.5 py-0 rounded bg-[#F3E8FF] text-[#6B21A8]">
+                                                        ج.ج: {Number(product.super_wholesale_price).toFixed(2)}
+                                                    </span>
+                                                )}
+                                                {product.min_price != null && (
+                                                    <span className="text-[9px] font-bold px-1.5 py-0 rounded bg-[#FDEEEC] text-[#C0392B]">
+                                                        أدنى: {Number(product.min_price).toFixed(2)}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                    </td>
                                     {showCostPrice && (
                                         <td className="px-4 py-1.5 hidden lg:table-cell">
                                             {product.cost_price > 0
@@ -739,31 +782,8 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                 generating={generatingBarcode}
                             />
 
-                            {/* Price row */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>سعر البيع</label>
-                                    <input type="number" step="0.01" placeholder="0.00" value={data.price}
-                                        onChange={(e) => setData('price', e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium"
-                                        style={{ backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }} required />
-                                    {errors.price && <p className="text-xs text-[#C0392B] mt-1">{errors.price}</p>}
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>سعر التكلفة</label>
-                                    <input type="number" step="0.01" placeholder="0.00" value={data.cost_price}
-                                        onChange={(e) => setData('cost_price', e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium"
-                                        style={{ backgroundColor: '#F4F3EF', border: '1px solid #FDE68A', color: '#1A2D23' }} />
-                                    {errors.cost_price && <p className="text-xs text-[#C0392B] mt-1">{errors.cost_price}</p>}
-                                </div>
-                            </div>
-                            {parseFloat(data.price) < parseFloat(data.cost_price) && (
-                                <div className="bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] p-3 rounded-xl text-xs font-bold flex items-center gap-2 mt-4">
-                                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                                    <span>تنبيه: سعر البيع أقل من سعر التكلفة!</span>
-                                </div>
-                            )}
+                            {/* Multi-pricing row */}
+                            <ProductPricingFields data={data} setData={setData} errors={errors} />
                             {/* Stock / Unit / Items row */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div>
@@ -906,31 +926,8 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                                 generating={generatingBarcode}
                             />
 
-                            {/* Price row */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>سعر البيع</label>
-                                    <input type="number" step="0.01" placeholder="0.00" value={data.price}
-                                        onChange={(e) => setData('price', e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium"
-                                        style={{ backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }} required />
-                                    {errors.price && <p className="text-xs text-[#C0392B] mt-1">{errors.price}</p>}
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-semibold mb-1.5" style={{ color: '#5C5950' }}>سعر التكلفة</label>
-                                    <input type="number" step="0.01" placeholder="0.00" value={data.cost_price}
-                                        onChange={(e) => setData('cost_price', e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium"
-                                        style={{ backgroundColor: '#F4F3EF', border: '1px solid #FDE68A', color: '#1A2D23' }} />
-                                    {errors.cost_price && <p className="text-xs text-[#C0392B] mt-1">{errors.cost_price}</p>}
-                                </div>
-                            </div>
-                            {parseFloat(data.price) < parseFloat(data.cost_price) && (
-                                <div className="bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] p-3 rounded-xl text-xs font-bold flex items-center gap-2 mt-4">
-                                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                                    <span>تنبيه: سعر البيع أقل من سعر التكلفة!</span>
-                                </div>
-                            )}
+                            {/* Multi-pricing row */}
+                            <ProductPricingFields data={data} setData={setData} errors={errors} />
                             {/* Stock / Unit / Items row */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div>

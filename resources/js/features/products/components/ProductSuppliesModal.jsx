@@ -78,29 +78,19 @@ export default function ProductSuppliesModal({
                         <>
                             {/* Summary Cards */}
                             {summary && (
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div className="grid grid-cols-2 gap-3">
                                     <div className="rounded-2xl p-3.5 bg-[#FAF9F6] border border-[#EAE8E2]">
                                         <span className="text-[11px] font-semibold text-[#9A978F] block">آخر مورد</span>
                                         <span className="text-sm font-black text-[#1D4ED8] mt-0.5 block truncate">
                                             {summary.last_supplier_name || '—'}
                                         </span>
                                     </div>
-                                    <div className="rounded-2xl p-3.5 bg-[#FAF9F6] border border-[#EAE8E2]">
-                                        <span className="text-[11px] font-semibold text-[#9A978F] block">عدد التوريدات</span>
-                                        <span className="text-sm font-black text-[#1A2D23] mt-0.5 block">
-                                            {summary.count} عملية
-                                        </span>
-                                    </div>
                                     <div className="rounded-2xl p-3.5 bg-[#EEF4F1] border border-[#ADCBBB]">
-                                        <span className="text-[11px] font-semibold text-[#2E5A44] block">إجمالي الكميات الموردة</span>
+                                        <span className="text-[11px] font-semibold text-[#2E5A44] block">آخر سعر للمنتج</span>
                                         <span className="text-sm font-black text-[#2E5A44] mt-0.5 block">
-                                            {Number(summary.total_quantity || 0).toLocaleString('en-US')} {product?.unit || ''}
-                                        </span>
-                                    </div>
-                                    <div className="rounded-2xl p-3.5 bg-[#FAF9F6] border border-[#EAE8E2]">
-                                        <span className="text-[11px] font-semibold text-[#9A978F] block">إجمالي قيمة التوريد</span>
-                                        <span className="text-sm font-black text-[#1A2D23] mt-0.5 block">
-                                            {Number(summary.total_amount || 0).toFixed(2)} ج.م
+                                            {summary.last_unit_price !== null && summary.last_unit_price !== undefined
+                                                ? `${Number(summary.last_unit_price).toFixed(2)} ج.م`
+                                                : '—'}
                                         </span>
                                     </div>
                                 </div>

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ReceivedOrder extends Model
 {
+    protected $touches = ['supplier'];
+
     protected $fillable = [
         'supplier_id',
         'total_price',

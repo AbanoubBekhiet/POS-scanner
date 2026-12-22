@@ -1,5 +1,5 @@
 import { useForm, usePage, Link } from '@inertiajs/react'
-import { Leaf, Lock, ShieldCheck, ArrowLeft } from 'lucide-react'
+import { Lock, ShieldCheck, ArrowLeft } from 'lucide-react'
 
 export default function VerifyResetCode() {
     const { errors, flash } = usePage().props

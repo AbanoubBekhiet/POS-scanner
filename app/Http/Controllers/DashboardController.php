@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Category;
+use App\Models\Employee;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\Supplier;
 use App\Models\User;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\DB;
@@ -102,10 +105,21 @@ class DashboardController extends Controller
                 'category' => $p->category?->name ?? 'بدون قسم',
             ]);
 
+        // ── Quick summary counts (under low-stock banner) ────────────────────
+        $quickStats = [
+            'products_count'          => Product::visible()->count(),
+            'categories_count'        => Category::count(),
+            'customers_count'         => User::where('role', 'customer')->count(),
+            'suppliers_count'         => Supplier::count(),
+            'active_employees_count'  => Employee::where('is_active', true)->count(),
+            'total_employees_count'   => Employee::count(),
+        ];
+
         return Inertia::render('dashboard/Index', [
             'salesData'       => $salesData,
             'topProducts'     => $topProducts,
             'recentOrders'    => $recentOrders,
+            'quickStats'      => $quickStats,
             'lowStockSummary' => [
                 'total'        => $lowStockTotal,
                 'out_of_stock' => $outOfStockCount,

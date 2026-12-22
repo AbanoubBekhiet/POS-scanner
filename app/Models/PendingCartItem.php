@@ -17,7 +17,7 @@ class PendingCartItem extends Model
     protected $casts = [
         'price' => 'float',
         'total_price' => 'float',
-        'quantity' => 'integer',
+        'quantity' => 'float',
     ];
 
     public function pendingCart()

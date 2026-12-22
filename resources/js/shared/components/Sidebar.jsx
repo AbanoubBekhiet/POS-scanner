@@ -12,7 +12,6 @@ import {
     Plus,
     HelpCircle,
     LogOut,
-    Leaf,
     Settings,
     EyeOff,
     Wallet,
@@ -31,7 +30,7 @@ const navItems = [
     { name: 'العملاء',          icon: Users,           href: '/customers' },
     { name: 'حسابات العملاء',   icon: Wallet,          href: '/customers-accounts' },
     { name: 'الطلبات',          icon: ClipboardList,   href: '/orders' },
-    { name: 'الشفتات',          icon: Clock,           href: '/shifts' },
+    { name: 'الشفتات',          icon: Clock,           href: '/shifts',    requiresShifts: true },
     { name: 'الموردين',         icon: Truck,           href: '/suppliers' },
     { name: 'طلبات الموردين',   icon: ClipboardCheck,  href: '/supplier-orders' },
     { name: 'حسابات الموردين',  icon: Building2,       href: '/suppliers-accounts' },
@@ -45,7 +44,12 @@ const navItems = [
 export default function Sidebar({ collapsed, onToggle }) {
     const { url, props } = usePage()
     const isMainAdmin = props?.auth?.user?.role === 'admin'
-    const visibleNavItems = navItems.filter((item) => !item.adminOnly || isMainAdmin)
+    const shiftsEnabled = props?.appSettings?.pos_shifts_enabled !== false
+    const visibleNavItems = navItems.filter((item) => {
+        if (item.adminOnly && !isMainAdmin) return false
+        if (item.requiresShifts && !shiftsEnabled) return false
+        return true
+    })
 
     const isActive = (href) => {
         if (href === '/') return url === '/'
@@ -63,12 +67,11 @@ export default function Sidebar({ collapsed, onToggle }) {
         >
             {/* Brand */}
             <div className="flex items-center gap-3 px-5 py-5 border-b" style={{ borderColor: '#E2E0DA' }}>
-                <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm"
-                    style={{ backgroundColor: '#2E5A44' }}
-                >
-                    <Leaf className="w-5 h-5 text-white" />
-                </div>
+                <img
+                    src="/images/brand-logo.jpg"
+                    alt="أبو الدهب"
+                    className="w-10 h-10 rounded-full object-contain flex-shrink-0 shadow-sm bg-white border border-[#E2E0DA]"
+                />
                 {!collapsed && (
                     <div className="animate-fade-in min-w-0 text-right">
                         <h1 className="text-base font-bold tracking-tight leading-tight" style={{ color: '#2E5A44' }}>
