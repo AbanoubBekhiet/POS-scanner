@@ -34,6 +34,8 @@ Route::prefix('auth')->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/profile', [AuthController::class, 'profilePage'])->name('profile');
+    Route::put('/profile', [AuthController::class, 'updateProfile'])->name('profile.update');
 
     Route::get('/pos', [posController::class, 'pos'])->name('pos');
     Route::get('/pos/products', [posController::class, 'products'])->name('pos.products');

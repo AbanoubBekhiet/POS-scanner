@@ -9,6 +9,7 @@ use App\Models\Setting;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
 {
@@ -189,5 +190,82 @@ class AuthController extends Controller
         DB::table('password_reset_tokens')->where('token', $request->code)->delete();
         
         return redirect()->route('login')->with('success', 'تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن.');
+    }
+
+    public function profilePage(Request $request)
+    {
+        $user = $request->user();
+
+        return Inertia::render('profile/Index', [
+            'profile' => [
+                'id'         => $user->id,
+                'name'       => $user->name,
+                'email'      => $user->email ?? '',
+                'phone'      => $user->phone ?? '',
+                'role'       => $user->role,
+                'created_at' => $user->created_at?->format('Y-m-d') ?? '—',
+            ],
+        ]);
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $user = $request->user();
+
+        $rules = [
+            'name'  => ['required', 'string', 'max:100'],
+            'email' => [
+                Rule::requiredIf($user->isMainAdmin()),
+                'nullable',
+                'string',
+                'email',
+                'max:150',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
+            'phone' => [
+                Rule::requiredIf($user->isSubAdmin()),
+                'nullable',
+                'string',
+                'max:30',
+                Rule::unique('users', 'phone')->ignore($user->id),
+            ],
+        ];
+
+        if ($request->filled('password')) {
+            $rules['current_password'] = ['required', 'string'];
+            $rules['password'] = ['required', 'string', 'min:6', 'confirmed'];
+        }
+
+        $validated = $request->validate($rules, [
+            'name.required'             => 'يرجى إدخال الاسم',
+            'name.max'                  => 'الاسم يجب ألا يتجاوز 100 حرف',
+            'email.required'            => 'يرجى إدخال البريد الإلكتروني',
+            'email.email'               => 'صيغة البريد الإلكتروني غير صحيحة',
+            'email.unique'              => 'البريد الإلكتروني مسجل مسبقاً',
+            'phone.required'            => 'يرجى إدخال رقم الهاتف',
+            'phone.unique'              => 'رقم الهاتف هذا مسجل مسبقاً',
+            'current_password.required' => 'يرجى إدخال كلمة المرور الحالية',
+            'password.required'         => 'يرجى إدخال كلمة المرور الجديدة',
+            'password.min'              => 'كلمة المرور يجب أن تكون 6 أحرف على الأقل',
+            'password.confirmed'        => 'تأكيد كلمة المرور غير مطابق',
+        ]);
+
+        if ($request->filled('password') && !Hash::check($request->current_password, $user->password)) {
+            return redirect()->back()
+                ->withErrors(['current_password' => 'كلمة المرور الحالية غير صحيحة'])
+                ->with('error', 'كلمة المرور الحالية غير صحيحة');
+        }
+
+        $user->name = trim($validated['name']);
+        $user->email = $request->filled('email') ? strtolower(trim($validated['email'])) : null;
+        $user->phone = $request->filled('phone') ? trim($validated['phone']) : null;
+
+        if ($request->filled('password')) {
+            $user->setPlainPassword($request->password);
+        }
+
+        $user->save();
+
+        return redirect()->back()->with('success', 'تم تحديث بيانات الملف الشخصي بنجاح');
     }
 }

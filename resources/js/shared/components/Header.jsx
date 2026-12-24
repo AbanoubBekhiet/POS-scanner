@@ -1,10 +1,11 @@
 import { Link, usePage } from '@inertiajs/react'
-import { Settings, Menu } from 'lucide-react'
+import { Settings, Menu, User } from 'lucide-react'
 
 export default function Header({ title, subtitle, onMenuClick }) {
     const { auth } = usePage().props
     const user = auth?.user
     const initials = user?.name ? user.name.charAt(0).toUpperCase() : 'م'
+    const roleLabel = user?.role === 'sub_admin' ? 'أدمن فرعي' : 'مسؤول رئيسي'
     
     return (
         <header className="sticky top-0 z-30 glass">
@@ -19,8 +20,17 @@ export default function Header({ title, subtitle, onMenuClick }) {
                     </button>
                 </div>
 
-                {/* Right: Settings icon + User */}
+                {/* Right: Profile icon + Settings icon + User Avatar */}
                 <div className="flex items-center gap-2">
+                    {/* Profile Icon */}
+                    <Link
+                        href="/profile"
+                        className="p-2.5 rounded-xl transition-colors hover:bg-[#EAE8E2]"
+                        title="الملف الشخصي"
+                    >
+                        <User className="w-5 h-5" style={{ color: '#5C5950' }} />
+                    </Link>
+
                     {/* Settings */}
                     <Link
                         href="/settings"
@@ -30,14 +40,19 @@ export default function Header({ title, subtitle, onMenuClick }) {
                         <Settings className="w-5 h-5" style={{ color: '#5C5950' }} />
                     </Link>
 
-                    {/* User Avatar */}
-                    <div className="flex items-center gap-3 pl-2 ml-1 border-l" style={{ borderColor: '#E2E0DA' }}>
+                    {/* User Avatar -> Profile Link */}
+                    <Link
+                        href="/profile"
+                        title="فتح الملف الشخصي"
+                        className="flex items-center gap-3 px-2.5 py-1.5 ml-1 border-l rounded-xl transition-colors hover:bg-[#EAE8E2]"
+                        style={{ borderColor: '#E2E0DA' }}
+                    >
                         <div className="hidden sm:block text-right">
                             <p className="text-sm font-semibold leading-tight" style={{ color: '#1A2D23' }}>
                                 {user?.name || 'المستخدم'}
                             </p>
                             <p className="text-xs" style={{ color: '#9A978F' }}>
-                                {user?.role === 'sub_admin' ? 'أدمن فرعي' : 'مسؤول رئيسي'}
+                                {roleLabel}
                             </p>
                         </div>
                         <div
@@ -46,7 +61,7 @@ export default function Header({ title, subtitle, onMenuClick }) {
                         >
                             {initials}
                         </div>
-                    </div>
+                    </Link>
                 </div>
             </div>
         </header>
