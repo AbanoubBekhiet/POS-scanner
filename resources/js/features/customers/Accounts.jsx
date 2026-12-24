@@ -4,8 +4,9 @@ import AppLayout from '../../shared/layouts/AppLayout'
 import { SearchInput } from '../../shared/components'
 import {
     Wallet, User, Phone, Store, ChevronLeft,
-    ArrowDownCircle, ArrowUpCircle, X, Check, AlertCircle
+    ArrowDownCircle, ArrowUpCircle, X, Check, AlertCircle, Download
 } from 'lucide-react'
+import AccountsExportModal from '../../shared/components/AccountsExportModal'
 
 export default function Accounts({ customers = { data: [], current_page: 1, next_page: null }, globalStats = {}, filters = {} }) {
     const { flash } = usePage().props
@@ -24,6 +25,7 @@ export default function Accounts({ customers = { data: [], current_page: 1, next
     }, [flash])
 
     const [search, setSearch] = useState(filters?.search || '')
+    const [isExportModalOpen, setIsExportModalOpen] = useState(false)
     const [loadedCustomers, setLoadedCustomers] = useState(customers.data || [])
     const [nextPage, setNextPage] = useState(customers.next_page)
     const [isLoadingMore, setIsLoadingMore] = useState(false)
@@ -142,15 +144,29 @@ export default function Accounts({ customers = { data: [], current_page: 1, next
                     </div>
                 </div>
 
-                {/* Search */}
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2]">
+                {/* Search & Export */}
+                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2] flex flex-col sm:flex-row items-center gap-3">
                     <SearchInput
                         placeholder="البحث عن عميل بالاسم أو المحل أو الهاتف..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full"
+                        className="w-full flex-1"
                     />
+                    <button
+                        type="button"
+                        onClick={() => setIsExportModalOpen(true)}
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-sm border border-[#2E5A44] text-[#2E5A44] transition-all hover:bg-[#EEF4F1] active:scale-95 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                    >
+                        <Download className="w-4 h-4" />
+                        تصدير PDF / Excel
+                    </button>
                 </div>
+
+                <AccountsExportModal
+                    isOpen={isExportModalOpen}
+                    onClose={() => setIsExportModalOpen(false)}
+                    entity="customers"
+                />
 
                 {/* Customers List */}
                 {loadedCustomers.length === 0 ? (

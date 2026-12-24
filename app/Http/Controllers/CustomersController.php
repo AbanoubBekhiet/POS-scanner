@@ -12,9 +12,89 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Imports\SimpleArrayImport;
 use Maatwebsite\Excel\Facades\Excel;
+use App\Exports\CustomersExport;
 
 class CustomersController extends Controller
 {
+    public static function getReportMeta(string $balanceType = 'all'): array
+    {
+        return match ($balanceType) {
+            'owe' => [
+                'type' => 'owe',
+                'title' => 'تقرير العملاء اللي عليهم فلوس',
+                'filename' => 'customers-owe-report',
+            ],
+            'credit' => [
+                'type' => 'credit',
+                'title' => 'تقرير العملاء اللي ليهم فلوس',
+                'filename' => 'customers-credit-report',
+            ],
+            default => [
+                'type' => 'all',
+                'title' => 'تقرير كل العملاء',
+                'filename' => 'customers-report',
+            ],
+        };
+    }
+
+    public static function buildReportCustomers(string $balanceType = 'all')
+    {
+        $balances = \App\Models\CustomerTransaction::selectRaw('user_id, SUM(amount) as total_balance')
+            ->groupBy('user_id')
+            ->pluck('total_balance', 'user_id');
+
+        $customers = User::where('role', 'customer')
+            ->with('profile')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($user) use ($balances) {
+                $user->balance = round(floatval($balances[$user->id] ?? 0), 2);
+                return $user;
+            });
+
+        if ($balanceType === 'owe') {
+            return $customers->filter(fn ($u) => $u->balance > 0)->sortByDesc('balance')->values();
+        }
+
+        if ($balanceType === 'credit') {
+            return $customers->filter(fn ($u) => $u->balance < 0)->sortBy('balance')->values();
+        }
+
+        return $customers->values();
+    }
+
+    public function exportAccounts(Request $request)
+    {
+        $request->validate([
+            'format' => 'required|in:pdf,excel',
+            'balance_type' => 'nullable|in:all,owe,credit',
+        ]);
+
+        $format = (string) $request->input('format', 'pdf');
+        $meta = self::getReportMeta((string) $request->input('balance_type', 'all'));
+
+        if ($format === 'excel') {
+            return Excel::download(new CustomersExport($meta['type']), $meta['filename'] . '.xlsx');
+        }
+
+        $customers = self::buildReportCustomers($meta['type']);
+        $totalOnCustomers = round($customers->filter(fn ($c) => $c->balance > 0)->sum('balance'), 2);
+        $totalForCustomers = round($customers->filter(fn ($c) => $c->balance < 0)->sum(fn ($c) => abs($c->balance)), 2);
+
+        $pdf = \Mccarlosen\LaravelMpdf\Facades\LaravelMpdf::loadView('exports.customers', [
+            'customers'         => $customers,
+            'balanceType'       => $meta['type'],
+            'reportTitle'       => $meta['title'],
+            'totalOnCustomers'  => $totalOnCustomers,
+            'totalForCustomers' => $totalForCustomers,
+        ], [], [
+            'format' => 'A4',
+            'default_font' => 'sans-serif',
+            'mode' => 'utf-8',
+        ]);
+
+        return $pdf->download($meta['filename'] . '.pdf');
+    }
     public function index(Request $request)
     {
         $search = $request->input('search');

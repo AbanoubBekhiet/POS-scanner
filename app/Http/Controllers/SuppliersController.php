@@ -11,9 +11,86 @@ use App\Models\Product;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Maatwebsite\Excel\Facades\Excel;
+use App\Exports\SuppliersExport;
 
 class SuppliersController extends Controller
 {
+    public static function getReportMeta(string $balanceType = 'all'): array
+    {
+        return match ($balanceType) {
+            'owe' => [
+                'type' => 'owe',
+                'title' => 'تقرير الموردين اللي عليّ فلوس ليهم',
+                'filename' => 'suppliers-owe-report',
+            ],
+            'credit' => [
+                'type' => 'credit',
+                'title' => 'تقرير الموردين اللي ليّ فلوس عندهم',
+                'filename' => 'suppliers-credit-report',
+            ],
+            default => [
+                'type' => 'all',
+                'title' => 'تقرير كل الموردين',
+                'filename' => 'suppliers-report',
+            ],
+        };
+    }
+
+    public static function buildReportSuppliers(string $balanceType = 'all')
+    {
+        $balances = SupplierTransaction::selectRaw('supplier_id, SUM(amount) as total_balance')
+            ->groupBy('supplier_id')
+            ->pluck('total_balance', 'supplier_id');
+
+        $suppliers = Supplier::orderBy('name')->get()->map(function ($supplier) use ($balances) {
+            $supplier->balance = round(floatval($balances[$supplier->id] ?? 0), 2);
+            return $supplier;
+        });
+
+        if ($balanceType === 'owe') {
+            return $suppliers->filter(fn ($s) => $s->balance > 0)->sortByDesc('balance')->values();
+        }
+
+        if ($balanceType === 'credit') {
+            return $suppliers->filter(fn ($s) => $s->balance < 0)->sortBy('balance')->values();
+        }
+
+        return $suppliers->values();
+    }
+
+    public function exportAccounts(Request $request)
+    {
+        $request->validate([
+            'format' => 'required|in:pdf,excel',
+            'balance_type' => 'nullable|in:all,owe,credit',
+        ]);
+
+        $format = (string) $request->input('format', 'pdf');
+        $meta = self::getReportMeta((string) $request->input('balance_type', 'all'));
+
+        if ($format === 'excel') {
+            return Excel::download(new SuppliersExport($meta['type']), $meta['filename'] . '.xlsx');
+        }
+
+        $suppliers = self::buildReportSuppliers($meta['type']);
+        $totalOwed = round($suppliers->filter(fn ($s) => $s->balance > 0)->sum('balance'), 2);
+        $totalCredit = round($suppliers->filter(fn ($s) => $s->balance < 0)->sum(fn ($s) => abs($s->balance)), 2);
+
+        $pdf = \Mccarlosen\LaravelMpdf\Facades\LaravelMpdf::loadView('exports.suppliers', [
+            'suppliers'   => $suppliers,
+            'balanceType' => $meta['type'],
+            'reportTitle' => $meta['title'],
+            'totalOwed'   => $totalOwed,
+            'totalCredit' => $totalCredit,
+        ], [], [
+            'format' => 'A4',
+            'default_font' => 'sans-serif',
+            'mode' => 'utf-8',
+        ]);
+
+        return $pdf->download($meta['filename'] . '.pdf');
+    }
     public function index(Request $request)
     {
         $search = $request->input('search');

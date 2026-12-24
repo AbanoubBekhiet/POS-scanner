@@ -1166,7 +1166,7 @@ export default function POSIndex({ products: paginationData, categories, custome
     }
 
     // ── Complete order (creates order, reduces stock) ─────────────────
-    const handleCompleteOrder = (customer, paymentType = defaultPaymentType, paidAmount = 0, selectedOrderDate = null) => {
+    const handleCompleteOrder = (customer, paymentType = defaultPaymentType, paidAmount = 0, selectedOrderDate = null, orderMeta = {}) => {
         // ── GUARD: منع إتمام أي طلب جديد بدون شفت مفتوح (عند تفعيل نظام الشفتات فقط) ──
         if (shiftsEnabled && !edit_order && !activeShift) {
             showNotice('error', 'يجب فتح شفت باسم الموظف أولاً قبل إتمام أي فاتورة', 4500)
@@ -1198,6 +1198,10 @@ export default function POSIndex({ products: paginationData, categories, custome
                 price: item.price
             })),
             total_price: parseFloat(total.toFixed(2)),
+            discount: orderMeta?.discount ?? 0,
+            discount_type: orderMeta?.discount_type || 'amount',
+            discount_value: orderMeta?.discount_value ?? 0,
+            notes: orderMeta?.notes || '',
             payment_type: paymentType,
             paid_amount: paymentType === 'آجل' ? paidAmount : 0,
             created_at: selectedOrderDate || orderDate || null,
@@ -1237,13 +1241,14 @@ export default function POSIndex({ products: paginationData, categories, custome
     const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0)
 
     // ── Draft print: prints cart without saving to database ──
-    const handlePrintDraft = async () => {
+    const handlePrintDraft = async (draftMeta = {}) => {
         if (cart.length === 0 || isPrinting || isPrintingRef.current) return;
         isPrintingRef.current = true;
         setIsPrinting(true);
         
         try {
             const total = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+            const discount = parseFloat(draftMeta?.discount || 0) || 0;
             const orderLike = {
                 id: 'مسودة',
                 order_number: 'مسودة',
@@ -1256,12 +1261,13 @@ export default function POSIndex({ products: paginationData, categories, custome
                 items: cart,
                 total: total,
                 total_price: total,
-                discount: 0,
-                net_total: total,
+                discount: discount,
+                net_total: Math.max(0, total - discount),
                 payment_type: 'مسودة',
                 paid_amount: 0,
                 previous_balance: selectedCustomer ? selectedCustomer.balance : 0,
                 credit_used: 0,
+                notes: draftMeta?.notes || '',
             };
             
             const html = buildPrintHTML(orderLike, appSettings || {});

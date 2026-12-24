@@ -95,6 +95,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/customers/{customer}', [CustomersController::class, 'destroy'])->name('customers.destroy');
 
     Route::get('/customers-accounts', [CustomersController::class, 'accountsIndex'])->name('customers.accounts');
+    Route::post('/customers-accounts/export', [CustomersController::class, 'exportAccounts'])->name('customers.accounts.export');
     Route::get('/customers/{customer}/account', [CustomersController::class, 'accountDetails'])->name('customers.account');
     Route::post('/customers/{customer}/transaction', [CustomersController::class, 'addTransaction'])->name('customers.transaction');
 
@@ -125,6 +126,7 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/suppliers/received-orders/{id}', [SuppliersController::class, 'updateReceivedOrder'])->name('suppliers.received-orders.update');
 
     Route::get('/suppliers-accounts', [SuppliersController::class, 'accountsIndex'])->name('suppliers.accounts');
+    Route::post('/suppliers-accounts/export', [SuppliersController::class, 'exportAccounts'])->name('suppliers.accounts.export');
     Route::get('/suppliers/{supplier}/account', [SuppliersController::class, 'accountDetails'])->name('suppliers.account');
     Route::post('/suppliers/{supplier}/transaction', [SuppliersController::class, 'addTransaction'])->name('suppliers.transaction');
 

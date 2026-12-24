@@ -370,6 +370,8 @@ export function buildPrintHTML(order, appSettings = {}) {
     const total = calculatedTotal;
     const discount = safeParseNumber(order.discount || 0);
     const net_total = Math.max(0, total - discount);
+    const notes = String(order.notes ?? '').trim();
+    const safeNotes = notes ? escapeHtml(notes) : '';
     
     // Adjust the paid amount by subtracting the total value of returned products and discounts
     const originalGrossTotalForPrint = safeParseNumber(order.total || order.total_price || 0);
@@ -456,6 +458,8 @@ export function buildPrintHTML(order, appSettings = {}) {
                 + (address && address !== '—' ? 5 : 0)
                 + (customerPhone ? 5 : 0)
                 + (hasDelta ? 14 : 0)
+                + (discount > 0 ? 12 : 0)
+                + (safeNotes ? 12 + Math.ceil(notes.length / 26) * 5 : 0)
                 + (phone1 || phone2 ? 10 : 0)
             )
         );
@@ -510,11 +514,13 @@ export function buildPrintHTML(order, appSettings = {}) {
                 <tbody>${thermalRows}</tbody>
             </table>
             <div class="totals-box">
-                <div class="total-line"><span>الإجمالي</span><span>${net_total.toFixed(2)} ج.م</span></div>
+                ${discount > 0 ? `<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:bold;margin-bottom:2px;"><span>الإجمالي قبل الخصم</span><span>${total.toFixed(2)} ج.م</span></div><div style="display:flex;justify-content:space-between;font-size:11px;font-weight:bold;margin-bottom:3px;"><span>الخصم</span><span>- ${discount.toFixed(2)} ج.م</span></div>` : ''}
+                <div class="total-line"><span>${discount > 0 ? 'الصافي' : 'الإجمالي'}</span><span>${net_total.toFixed(2)} ج.م</span></div>
                 ${deltaHtml}
             </div>
             ${phone1 || phone2 ? `<div class="phones">${[phone1, phone2].filter(Boolean).join(' • ')}</div>` : ''}
             <div class="footer">شكراً لتعاملكم معنا</div>
+            ${safeNotes ? `<div style="margin-top:6px;padding:4px 6px;border:1px solid #000;border-radius:3px;font-size:10.5px;text-align:right;white-space:pre-wrap;word-break:break-word;"><strong>ملاحظة:</strong> ${safeNotes}</div>` : ''}
         </body></html>`;
     }
 
@@ -663,7 +669,8 @@ export function buildPrintHTML(order, appSettings = {}) {
         <tbody>${rows}</tbody>
     </table>
     <div class="totals">
-        <div class="net" style="font-size:19px; font-weight:800; display:flex; justify-content:space-between;"><span>الإجمالي</span><span style="font-size:20px; font-weight:black;">${net_total.toFixed(2)} ج.م</span></div>
+        ${discount > 0 ? `<div style="display:flex;justify-content:space-between;font-size:14px;font-weight:bold;margin-bottom:4px;"><span>الإجمالي قبل الخصم</span><span>${total.toFixed(2)} ج.م</span></div><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:bold;color:#C0392B;margin-bottom:4px;"><span>الخصم</span><span>- ${discount.toFixed(2)} ج.م</span></div>` : ''}
+        <div class="net" style="font-size:19px; font-weight:800; display:flex; justify-content:space-between;"><span>${discount > 0 ? 'الصافي' : 'الإجمالي'}</span><span style="font-size:20px; font-weight:black;">${net_total.toFixed(2)} ج.م</span></div>
         ${(() => {
             const delta = parseFloat(order.sales_delta ?? 0);
             if (!order.sales_delta && order.sales_delta !== 0) return '';
@@ -678,5 +685,6 @@ export function buildPrintHTML(order, appSettings = {}) {
         })()}
     </div>
     <div class="footer">شكراً لتعاملكم معنا</div>
+    ${safeNotes ? `<div style="margin-top:14px;padding:8px 12px;border:1px solid #333;border-radius:6px;background:#faf9f6;font-size:12px;line-height:1.6;text-align:right;white-space:pre-wrap;word-break:break-word;"><strong>ملاحظة:</strong> ${safeNotes}</div>` : ''}
     </body></html>`;
 }

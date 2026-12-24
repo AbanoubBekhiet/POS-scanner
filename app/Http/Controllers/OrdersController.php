@@ -314,6 +314,7 @@ class OrdersController extends Controller
             'date'             => $order->created_at ? $order->created_at->locale('ar')->translatedFormat('Y-m-d g:i a') : '—',
             'previous_balance' => floatval($order->previous_balance ?? 0),
             'credit_used'      => floatval($order->credit_used ?? 0),
+            'notes'            => $order->notes ?? '',
             'shift_id'         => $order->shift_id,
             'shift'            => $order->shift ? [
                 'id'            => $order->shift->id,

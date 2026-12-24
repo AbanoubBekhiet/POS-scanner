@@ -4,8 +4,9 @@ import AppLayout from '../../shared/layouts/AppLayout'
 import { SearchInput } from '../../shared/components'
 import {
     Wallet, Building2, Phone, ChevronLeft,
-    ArrowDownCircle, ArrowUpCircle, X, Check, AlertCircle, TrendingUp
+    ArrowDownCircle, ArrowUpCircle, X, Check, AlertCircle, TrendingUp, Download
 } from 'lucide-react'
+import AccountsExportModal from '../../shared/components/AccountsExportModal'
 
 export default function SupplierAccounts({
     suppliers = { data: [], current_page: 1, next_page: null },
@@ -29,6 +30,7 @@ export default function SupplierAccounts({
     }, [flash])
 
     const [search, setSearch] = useState(filters?.search || '')
+    const [isExportModalOpen, setIsExportModalOpen] = useState(false)
     const [loadedSuppliers, setLoadedSuppliers] = useState(suppliers.data || [])
     const [nextPage, setNextPage] = useState(suppliers.next_page)
     const [isLoadingMore, setIsLoadingMore] = useState(false)
@@ -193,15 +195,29 @@ export default function SupplierAccounts({
                     </div>
                 )}
 
-                {/* Search */}
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2]">
+                {/* Search & Export */}
+                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE8E2] flex flex-col sm:flex-row items-center gap-3">
                     <SearchInput
                         placeholder="البحث عن مورد بالاسم أو الهاتف أو المسؤول..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full"
+                        className="w-full flex-1"
                     />
+                    <button
+                        type="button"
+                        onClick={() => setIsExportModalOpen(true)}
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-sm border border-[#2E5A44] text-[#2E5A44] transition-all hover:bg-[#EEF4F1] active:scale-95 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                    >
+                        <Download className="w-4 h-4" />
+                        تصدير PDF / Excel
+                    </button>
                 </div>
+
+                <AccountsExportModal
+                    isOpen={isExportModalOpen}
+                    onClose={() => setIsExportModalOpen(false)}
+                    entity="suppliers"
+                />
 
                 {/* Suppliers List */}
                 {loadedSuppliers.length === 0 ? (

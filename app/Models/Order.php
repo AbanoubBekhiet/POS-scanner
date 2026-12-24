@@ -21,6 +21,7 @@ class Order extends Model
         'profit',
         'previous_balance',
         'credit_used',
+        'notes',
         'idempotency_key',
         'created_at',
         'updated_at',

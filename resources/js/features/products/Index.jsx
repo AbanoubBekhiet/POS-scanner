@@ -100,6 +100,7 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
     const [isExportOpen, setIsExportOpen] = useState(false)
     const [deleteTarget, setDeleteTarget] = useState(null)
     const [hideTarget, setHideTarget] = useState(null)
+    const [priceWarning, setPriceWarning] = useState(null)
     const [barcodeProduct, setBarcodeProduct] = useState(null)
     const [generatingBarcode, setGeneratingBarcode] = useState(false)
     const [suppliesProduct, setSuppliesProduct] = useState(null)
@@ -364,11 +365,42 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
         setImagePreview(product.image_url || null)
     }
 
+    const validatePricesNotBelowCost = (form) => {
+        const cost = parseFloat(form.cost_price)
+        if (isNaN(cost) || cost <= 0) return []
+        const checks = [
+            { key: 'wholesale_price', label: 'سعر الجملة (الافتراضي)', raw: form.wholesale_price !== '' && form.wholesale_price !== null && form.wholesale_price !== undefined ? form.wholesale_price : form.price },
+            { key: 'retail_price', label: 'سعر التجزئة', raw: form.retail_price },
+            { key: 'super_wholesale_price', label: 'جملة الجملة', raw: form.super_wholesale_price },
+            { key: 'min_price', label: 'الحد الأدنى', raw: form.min_price },
+        ]
+        const issues = []
+        checks.forEach(({ key, label, raw }) => {
+            if (raw === '' || raw === null || raw === undefined) return
+            const val = parseFloat(raw)
+            if (!isNaN(val) && val < cost - 0.0001) {
+                issues.push({
+                    key,
+                    label,
+                    price: val,
+                    cost,
+                    loss: Math.round((cost - val) * 100) / 100,
+                })
+            }
+        })
+        return issues
+    }
+
     const handleAddSubmit = (e) => {
         e.preventDefault()
+        clearErrors()
         const wholesale = parseFloat(data.wholesale_price !== '' ? data.wholesale_price : data.price)
-        if (parseFloat(data.cost_price) > 0 && wholesale < parseFloat(data.cost_price)) {
-            setError('wholesale_price', 'سعر الجملة لا يمكن أن يكون أقل من سعر التكلفة!')
+        const issues = validatePricesNotBelowCost(data)
+        if (issues.length > 0) {
+            issues.forEach((item) => {
+                setError(item.key, `${item.label} لا يمكن أن يكون أقل من سعر التكلفة (${item.cost.toFixed(2)} ج.م)`)
+            })
+            setPriceWarning({ action: 'add', issues })
             return
         }
         post('/products', {
@@ -382,9 +414,14 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
 
     const handleEditSubmit = (e) => {
         e.preventDefault()
+        clearErrors()
         const wholesale = parseFloat(data.wholesale_price !== '' ? data.wholesale_price : data.price)
-        if (parseFloat(data.cost_price) > 0 && wholesale < parseFloat(data.cost_price)) {
-            setError('wholesale_price', 'سعر الجملة لا يمكن أن يكون أقل من سعر التكلفة!')
+        const issues = validatePricesNotBelowCost(data)
+        if (issues.length > 0) {
+            issues.forEach((item) => {
+                setError(item.key, `${item.label} لا يمكن أن يكون أقل من سعر التكلفة (${item.cost.toFixed(2)} ج.م)`)
+            })
+            setPriceWarning({ action: 'edit', issues })
             return
         }
         // استخدم router.post مع FormData عشان نضمن إرسال _search و _category_id
@@ -1165,6 +1202,60 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                 onConfirm={confirmDelete}
                 onCancel={() => setDeleteTarget(null)}
             />
+
+            {priceWarning && (
+                <div
+                    className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+                    dir="rtl"
+                    onClick={() => setPriceWarning(null)}
+                >
+                    <div
+                        className="bg-white rounded-3xl border border-[#F5C2C0] w-full max-w-md p-6 shadow-2xl text-right space-y-4"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start gap-3">
+                            <div className="w-11 h-11 rounded-2xl bg-[#FDEEEC] border border-[#F5C2C0] flex items-center justify-center flex-shrink-0 text-[#C0392B]">
+                                <AlertTriangle className="w-6 h-6" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <h3 className="text-base font-extrabold text-[#C0392B]">
+                                    تحذير: سعر البيع أقل من سعر التكلفة!
+                                </h3>
+                                <p className="text-xs font-medium text-[#5C5950] mt-1 leading-relaxed">
+                                    لا يمكن {priceWarning.action === 'add' ? 'إضافة المنتج' : 'تعديل المنتج'} لأن الأسعار التالية أقل من سعر التكلفة:
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2 max-h-56 overflow-y-auto">
+                            {priceWarning.issues.map((item) => (
+                                <div
+                                    key={item.key}
+                                    className="rounded-xl border border-[#F5C2C0] bg-[#FDF6F5] px-3.5 py-2.5 space-y-1 text-xs"
+                                >
+                                    <div className="font-bold text-[#1A2D23]">{item.label}</div>
+                                    <div className="flex items-center justify-between text-[#5C5950]">
+                                        <span>السعر المُدخل: <strong className="text-[#C0392B] font-mono">{item.price.toFixed(2)} ج.م</strong></span>
+                                        <span>التكلفة: <strong className="text-[#1A2D23] font-mono">{item.cost.toFixed(2)} ج.م</strong></span>
+                                    </div>
+                                    <div className="text-[11px] font-bold text-[#C0392B]">
+                                        مقدار الخسارة للوحدة: <span className="font-mono">-{item.loss.toFixed(2)} ج.م</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setPriceWarning(null)}
+                            className="w-full py-2.5 rounded-xl font-bold text-sm text-white bg-[#C0392B] hover:bg-[#A93226] transition-colors cursor-pointer"
+                        >
+                            حسناً، سأقوم بالتعديل
+                        </button>
+                    </div>
+                </div>
+            )}
         </AppLayout>
     )
 }

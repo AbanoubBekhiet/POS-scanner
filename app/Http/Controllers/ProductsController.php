@@ -225,6 +225,42 @@ class ProductsController extends Controller
         ]);
     }
 
+    private function validateSellingPricesAboveCost(float $costPrice, array $prices): void
+    {
+        if ($costPrice <= 0) {
+            return;
+        }
+
+        $labels = [
+            'wholesale_price'       => 'سعر الجملة (الافتراضي)',
+            'retail_price'          => 'سعر التجزئة',
+            'super_wholesale_price' => 'جملة الجملة',
+            'min_price'             => 'الحد الأدنى',
+        ];
+
+        $errors = [];
+        foreach ($labels as $field => $label) {
+            if (!array_key_exists($field, $prices) || $prices[$field] === null || $prices[$field] === '') {
+                continue;
+            }
+            $val = floatval($prices[$field]);
+            if ($val < $costPrice - 0.0001) {
+                $loss = number_format($costPrice - $val, 2, '.', '');
+                $costFmt = number_format($costPrice, 2, '.', '');
+                $valFmt = number_format($val, 2, '.', '');
+                $msg = "{$label} ({$valFmt} ج.م) أقل من سعر التكلفة ({$costFmt} ج.م) بخسارة {$loss} ج.م!";
+                $errors[$field] = $msg;
+                if ($field === 'wholesale_price') {
+                    $errors['price'] = $msg;
+                }
+            }
+        }
+
+        if (!empty($errors)) {
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        }
+    }
+
     public function store(Request $request){
         $normalizedBarcode = Product::normalizeBarcode($request->input('barcode'));
         $request->merge(['barcode' => $normalizedBarcode]);
@@ -258,17 +294,17 @@ class ProductsController extends Controller
         $wholesalePrice = floatval($request->input('wholesale_price') ?? $request->input('price') ?? 0);
         $costPrice = floatval($request->input('cost_price') ?? 0);
 
-        if ($costPrice > 0 && $wholesalePrice < $costPrice) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'wholesale_price' => 'سعر الجملة (البيع) لا يمكن أن يكون أقل من سعر التكلفة!',
-                'price'           => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
-            ]);
-        }
-
         if ($costPrice == 0) {
             session()->flash('error', 'سعر التكلفة يجب أن يكون أكبر من 0!');
             return redirect()->back();
         }
+
+        $this->validateSellingPricesAboveCost($costPrice, [
+            'wholesale_price'       => $wholesalePrice,
+            'retail_price'          => $request->input('retail_price'),
+            'super_wholesale_price' => $request->input('super_wholesale_price'),
+            'min_price'             => $request->input('min_price'),
+        ]);
 
         $product = Product::create([
             'name'                    => $request->name,
@@ -327,12 +363,12 @@ class ProductsController extends Controller
         $wholesalePrice = floatval($request->input('wholesale_price') ?? $request->input('price') ?? 0);
         $costPrice = floatval($request->input('cost_price') ?? 0);
 
-        if ($costPrice > 0 && $wholesalePrice < $costPrice) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'wholesale_price' => 'سعر الجملة (البيع) لا يمكن أن يكون أقل من سعر التكلفة!',
-                'price'           => 'سعر البيع لا يمكن أن يكون أقل من سعر التكلفة!',
-            ]);
-        }
+        $this->validateSellingPricesAboveCost($costPrice, [
+            'wholesale_price'       => $wholesalePrice,
+            'retail_price'          => $request->input('retail_price'),
+            'super_wholesale_price' => $request->input('super_wholesale_price'),
+            'min_price'             => $request->input('min_price'),
+        ]);
 
         $product = Product::findOrFail($id);
         $product->update([

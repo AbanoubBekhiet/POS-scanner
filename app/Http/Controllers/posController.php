@@ -88,6 +88,7 @@ class posController extends Controller
                     'paid_amount'      => floatval($editOrderObj->paid_amount ?? 0),
                     'previous_balance' => floatval($editOrderObj->previous_balance ?? 0),
                     'credit_used'      => floatval($editOrderObj->credit_used ?? 0),
+                    'notes'            => $editOrderObj->notes ?? '',
                 ];
             } else {
                 session()->forget('pos_edit_order_id');
@@ -123,6 +124,7 @@ class posController extends Controller
                     'paid_amount'       => floatval($completedOrderObj->paid_amount ?? 0),
                     'previous_balance'  => floatval($completedOrderObj->previous_balance ?? 0),
                     'credit_used'       => floatval($completedOrderObj->credit_used ?? 0),
+                    'notes'             => $completedOrderObj->notes ?? '',
                     'sales_delta'       => $salesDelta,
                     'is_edit'           => $isEdit,
                 ];
@@ -692,6 +694,10 @@ class posController extends Controller
             'items.*.quantity' => 'required|numeric',
             'items.*.price' => 'required|numeric|min:0',
             'total_price' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
+            'discount_type' => 'nullable|in:amount,percent',
+            'discount_value' => 'nullable|numeric|min:0',
+            'notes' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:كاش,آجل',
             'paid_amount' => 'nullable|numeric|min:0',
             'created_at' => 'nullable|date',
@@ -774,14 +780,27 @@ class posController extends Controller
             // Calculate previous balance
             $previousBalance = floatval(CustomerTransaction::where('user_id', $request->customer_id)->sum('amount'));
             $totalPrice = floatval($request->total_price);
-            $creditUsed = 0;
 
+            $discountAmount = 0.0;
+            if ($request->filled('discount_value')) {
+                $dVal = max(0, floatval($request->discount_value));
+                $discountAmount = $request->input('discount_type') === 'percent'
+                    ? round($totalPrice * min(100, $dVal) / 100, 2)
+                    : round(min($totalPrice, $dVal), 2);
+            } elseif ($request->filled('discount')) {
+                $discountAmount = round(min($totalPrice, max(0, floatval($request->discount))), 2);
+            }
+            $netOrderTotal = max(0, round($totalPrice - $discountAmount, 2));
+            $notesText = trim((string) $request->input('notes', ''));
+            $notesValue = $notesText !== '' ? $notesText : null;
+
+            $creditUsed = 0;
             if ($previousBalance < 0) {
                 $credit = abs($previousBalance);
-                $creditUsed = min($totalPrice, $credit);
+                $creditUsed = min($netOrderTotal, $credit);
             }
 
-            $netToPay = $totalPrice - $creditUsed;
+            $netToPay = $netOrderTotal - $creditUsed;
 
             // Create Order
             $firstProduct = $request->items[0];
@@ -791,11 +810,13 @@ class posController extends Controller
                 'shift_id'         => $shiftsEnabled ? $activeShift?->id : null,
                 'product_id'       => $firstProduct['id'],
                 'total_price'      => $request->total_price,
+                'discount'         => $discountAmount,
                 'status'           => 'completed',
                 'payment_type'     => $request->payment_type,
                 'paid_amount'      => $request->payment_type === 'آجل' ? $paidAmount : $netToPay,
                 'previous_balance' => $previousBalance,
                 'credit_used'      => $creditUsed,
+                'notes'            => $notesValue,
                 'idempotency_key'  => $idempotencyKey,
                 'created_at'       => $createdAt,
                 'updated_at'       => $createdAt,
@@ -851,11 +872,11 @@ class posController extends Controller
                     ]);
                 }
             } else {
-                // Record the full invoice as debt (positive = customer owes)
+                // Record the full net invoice (after discount) as debt (positive = customer owes)
                 CustomerTransaction::create([
                     'user_id'     => $request->customer_id,
                     'order_id'    => $order->id,
-                    'amount'      => $totalPrice,
+                    'amount'      => $netOrderTotal,
                     'description' => 'فاتورة آجل - طلب ' . $orderLabel,
                     'created_at'  => $createdAt,
                     'updated_at'  => $createdAt,
@@ -890,6 +911,7 @@ class posController extends Controller
                 'paid_amount'       => $request->payment_type === 'آجل' ? $paidAmount : $netToPay,
                 'previous_balance'  => $previousBalance,
                 'credit_used'       => $creditUsed,
+                'notes'             => $notesValue ?? '',
             ];
 
             DB::commit();
@@ -1375,6 +1397,10 @@ class posController extends Controller
             'items.*.quantity' => 'required|numeric',
             'items.*.price' => 'required|numeric|min:0',
             'total_price' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
+            'discount_type' => 'nullable|in:amount,percent',
+            'discount_value' => 'nullable|numeric|min:0',
+            'notes' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:كاش,آجل',
             'paid_amount' => 'nullable|numeric|min:0',
             'created_at' => 'nullable|date',
@@ -1443,22 +1469,38 @@ class posController extends Controller
             // for the moment of this update!
             $previousBalance = floatval(CustomerTransaction::where('user_id', $request->customer_id)->sum('amount'));
             $totalPrice = floatval($request->total_price);
-            $creditUsed = 0;
 
+            $discountAmount = floatval($oldOrder->discount ?? 0);
+            if ($request->filled('discount_value')) {
+                $dVal = max(0, floatval($request->discount_value));
+                $discountAmount = $request->input('discount_type') === 'percent'
+                    ? round($totalPrice * min(100, $dVal) / 100, 2)
+                    : round(min($totalPrice, $dVal), 2);
+            } elseif ($request->has('discount')) {
+                $discountAmount = round(min($totalPrice, max(0, floatval($request->discount ?? 0))), 2);
+            }
+            $netOrderTotal = max(0, round($totalPrice - $discountAmount, 2));
+            $notesValue = $request->has('notes')
+                ? (trim((string) $request->input('notes', '')) !== '' ? trim((string) $request->input('notes', '')) : null)
+                : $oldOrder->notes;
+
+            $creditUsed = 0;
             if ($previousBalance < 0) {
                 $credit = abs($previousBalance);
-                $creditUsed = min($totalPrice, $credit);
+                $creditUsed = min($netOrderTotal, $credit);
             }
 
-            $netToPay = $totalPrice - $creditUsed;
+            $netToPay = $netOrderTotal - $creditUsed;
 
             $oldOrder->update([
                 'user_id'          => $request->customer_id,
                 'total_price'      => $request->total_price,
+                'discount'         => $discountAmount,
                 'payment_type'     => $request->payment_type,
                 'paid_amount'      => $request->payment_type === 'آجل' ? $paidAmount : $netToPay,
                 'previous_balance' => $previousBalance,
                 'credit_used'      => $creditUsed,
+                'notes'            => $notesValue,
                 'updated_at'       => now(),
             ]);
 
@@ -1530,7 +1572,7 @@ class posController extends Controller
                 CustomerTransaction::create([
                     'user_id'     => $request->customer_id,
                     'order_id'    => $oldOrder->id,
-                    'amount'      => $totalPrice,
+                    'amount'      => $netOrderTotal,
                     'description' => 'فاتورة آجل - تعديل طلب ' . $orderLabel,
                     'created_at'  => $createdAt,
                     'updated_at'  => $createdAt,
@@ -1564,6 +1606,7 @@ class posController extends Controller
                 'paid_amount'       => $request->payment_type === 'آجل' ? $paidAmount : $netToPay,
                 'previous_balance'  => $previousBalance,
                 'credit_used'       => $creditUsed,
+                'notes'             => $notesValue ?? '',
                 // sales_delta: positive = customer owes more, negative = customer should receive a refund
                 'sales_delta'       => isset($salesDelta) ? round($salesDelta, 2) : null,
                 'is_edit'           => true,
