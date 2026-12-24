@@ -87,27 +87,14 @@ class DashboardController extends Controller
                 ] : null,
             ]);
 
-        // ── Low-stock products alert summary (stock <= 5) ────────────────────
-        $lowStockTotal   = Product::visible()->where('stock', '<=', 5)->count();
-        $outOfStockCount = Product::visible()->where('stock', '<=', 0)->count();
-        $nearEmptyCount  = max(0, $lowStockTotal - $outOfStockCount);
-        $lowStockItems   = Product::visible()->with('category:id,name')
-            ->where('stock', '<=', 5)
-            ->orderBy('stock', 'asc')
-            ->orderByDesc('id')
-            ->limit(6)
-            ->get(['id', 'name', 'stock', 'unit', 'category_id'])
-            ->map(fn ($p) => [
-                'id'       => $p->id,
-                'name'     => $p->name,
-                'stock'    => floatval($p->stock),
-                'unit'     => $p->unit ?? '',
-                'category' => $p->category?->name ?? 'بدون قسم',
-            ]);
+        // ── Product stock summary cards ──────────────────────────────────────
+        $totalProducts      = Product::visible()->count();
+        $lowStockProducts   = Product::visible()->where('stock', '>', 0)->where('stock', '<=', 5)->count();
+        $outOfStockProducts = Product::visible()->where('stock', '<=', 0)->count();
 
-        // ── Quick summary counts (under low-stock banner) ────────────────────
+        // ── Quick summary counts (under product cards) ───────────────────────
         $quickStats = [
-            'products_count'          => Product::visible()->count(),
+            'products_count'          => $totalProducts,
             'categories_count'        => Category::count(),
             'customers_count'         => User::where('role', 'customer')->count(),
             'suppliers_count'         => Supplier::count(),
@@ -116,15 +103,14 @@ class DashboardController extends Controller
         ];
 
         return Inertia::render('dashboard/Index', [
-            'salesData'       => $salesData,
-            'topProducts'     => $topProducts,
-            'recentOrders'    => $recentOrders,
-            'quickStats'      => $quickStats,
-            'lowStockSummary' => [
-                'total'        => $lowStockTotal,
-                'out_of_stock' => $outOfStockCount,
-                'near_empty'   => $nearEmptyCount,
-                'items'        => $lowStockItems,
+            'salesData'    => $salesData,
+            'topProducts'  => $topProducts,
+            'recentOrders' => $recentOrders,
+            'quickStats'   => $quickStats,
+            'productStats' => [
+                'total_products'        => $totalProducts,
+                'low_stock_products'    => $lowStockProducts,
+                'out_of_stock_products' => $outOfStockProducts,
             ],
         ]);
     }

@@ -22,7 +22,7 @@ class ProductsController extends Controller
         $search      = $request->input('search');
         $categoryId  = $request->input('category_id');
         $stockFilter = (string) $request->input('stock_filter', 'all');
-        if (!in_array($stockFilter, ['all', 'low_stock', 'in_stock'], true)) {
+        if (!in_array($stockFilter, ['all', 'low_stock', 'out_of_stock', 'in_stock'], true)) {
             $stockFilter = 'all';
         }
 
@@ -43,8 +43,12 @@ class ProductsController extends Controller
         }
 
         if (!$onlyHidden && $stockFilter === 'low_stock') {
-            $query->where('stock', '<=', 5)
+            $query->where('stock', '>', 0)
+                  ->where('stock', '<=', 5)
                   ->orderBy('stock', 'asc')
+                  ->orderByDesc('id');
+        } elseif (!$onlyHidden && $stockFilter === 'out_of_stock') {
+            $query->where('stock', '<=', 0)
                   ->orderByDesc('id');
         } elseif (!$onlyHidden && $stockFilter === 'in_stock') {
             $query->where('stock', '>', 0)

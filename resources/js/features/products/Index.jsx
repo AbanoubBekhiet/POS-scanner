@@ -492,13 +492,16 @@ export default function ProductsIndex({ products = { data: [], current_page: 1, 
                             {[
                                 { value: 'all', label: 'الترتيب الطبيعي' },
                                 { value: 'low_stock', label: 'قربت تنفذ' },
+                                { value: 'out_of_stock', label: 'نفذت الكمية' },
                                 { value: 'in_stock', label: 'فيها كميات' },
                             ].map((opt) => {
                                 const active = stockFilter === opt.value
                                 const activeClasses =
                                     opt.value === 'low_stock'
                                         ? 'bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]'
-                                        : 'bg-[#2E5A44] text-white border border-[#2E5A44]'
+                                        : opt.value === 'out_of_stock'
+                                            ? 'bg-[#FDEEEC] text-[#C0392B] border border-[#E8A09A]'
+                                            : 'bg-[#2E5A44] text-white border border-[#2E5A44]'
                                 return (
                                     <button
                                         key={opt.value}
