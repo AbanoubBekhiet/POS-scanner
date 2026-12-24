@@ -919,6 +919,10 @@ export default function POSIndex({ products: paginationData, categories, custome
             if (idx === -1) return
 
             if (e.key === 'ArrowDown') {
+                // Near the end of the loaded list: bring the infinite-scroll sentinel into view so the next page loads
+                if (idx >= list.length - 3) {
+                    setTimeout(() => loadMoreRef.current?.scrollIntoView({ block: 'nearest' }), 0)
+                }
                 const next = list[idx + 1]
                 if (next && productButtonRefs.current[next.id]) {
                     productButtonRefs.current[next.id].focus()
@@ -1359,29 +1363,8 @@ export default function POSIndex({ products: paginationData, categories, custome
                         <h1 className="text-sm font-bold text-[#1A2D23] font-serif whitespace-nowrap">شاشة المبيعات</h1>
                     </div>
 
-                    {/* Order Date Picker in the center of top header */}
-                    <div className="flex-1 flex items-center justify-center px-2 min-w-0">
-                        <div className="flex items-center gap-1.5 bg-[#FAF9F6] border border-[#E2E0DA] rounded-lg px-2 py-1">
-                            <Calendar className="w-3.5 h-3.5 text-[#2E5A44] flex-shrink-0" title="تاريخ الفاتورة (اختياري)" />
-                            <input
-                                type="datetime-local"
-                                value={orderDate}
-                                onChange={e => setOrderDate(e.target.value)}
-                                title="اختر تاريخ الفاتورة إذا كان قديماً"
-                                className="text-xs bg-transparent focus:outline-none text-[#1A2D23] font-semibold"
-                            />
-                            {orderDate && (
-                                <button
-                                    type="button"
-                                    onClick={() => setOrderDate('')}
-                                    className="p-0.5 rounded hover:bg-[#EAE8E2] text-[#9A978F] hover:text-[#C0392B]"
-                                    title="إرجاع للوقت الحالي"
-                                >
-                                    <X className="w-3 h-3" />
-                                </button>
-                            )}
-                        </div>
-                    </div>
+                    {/* Spacer (order date picker moved into Cart header to match Web) */}
+                    <div className="flex-1 min-w-0" />
 
                     {/* Active Shift Indicator (only when shifts enabled & active; no "فتح شفت" button) */}
                     {shiftsEnabled && activeShift && (
@@ -1579,6 +1562,7 @@ export default function POSIndex({ products: paginationData, categories, custome
                             isSaving={isSaving}
                             edit_order={edit_order}
                             orderDate={orderDate}
+                            onOrderDateChange={setOrderDate}
                             defaultPaymentType={defaultPaymentType}
                             allowShowProfit={allowShowProfit}
                             priceTier={priceTier}

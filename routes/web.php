@@ -134,6 +134,7 @@ Route::middleware(['auth'])->group(function () {
 
 
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
+    Route::get('/shortcuts', fn () => Inertia::render('shortcuts/Index'))->name('shortcuts');
     Route::get('/settings/printers', [SettingsController::class, 'printers'])->name('settings.printers');
     Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/reset-products-quantities', [SettingsController::class, 'resetProductsQuantities'])->name('settings.reset-products-quantities');

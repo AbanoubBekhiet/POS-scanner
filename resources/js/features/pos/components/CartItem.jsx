@@ -41,6 +41,7 @@ const CartItem = memo(function CartItem({
     const [tempQty, setTempQty] = useState(item.quantity)
 
     const priceInputRef = useRef(null)
+    const pendingPriceFocusRef = useRef(false)
     const qtyInputRef = useRef(null)
     const qtyFocusedRef = useRef(false)
     const skipPriceBlurRef = useRef(false)
@@ -87,11 +88,27 @@ const CartItem = memo(function CartItem({
         onActivateRow?.(item.id)
         setTempPrice(item.price)
         setIsEditingPrice(true)
-        setTimeout(() => {
-            priceInputRef.current?.focus()
-            priceInputRef.current?.select()
-        }, 0)
+        pendingPriceFocusRef.current = true
+        const tryFocus = () => {
+            if (priceInputRef.current) {
+                priceInputRef.current.focus()
+                priceInputRef.current.select()
+                pendingPriceFocusRef.current = false
+            }
+        }
+        setTimeout(tryFocus, 0)
+        setTimeout(tryFocus, 40)
     }
+
+    // Focus the price input as soon as it is mounted (the opener can be called
+    // from outside a React event, e.g. from the products list left-arrow shortcut).
+    useEffect(() => {
+        if (isEditingPrice && pendingPriceFocusRef.current && priceInputRef.current) {
+            priceInputRef.current.focus()
+            priceInputRef.current.select()
+            pendingPriceFocusRef.current = false
+        }
+    }, [isEditingPrice])
 
     useEffect(() => {
         if (!isActive && isEditingPrice) {
@@ -153,7 +170,7 @@ const CartItem = memo(function CartItem({
     }
 
     const handlePriceKeyDown = (e) => {
-        if (e.ctrlKey && e.key === 'ArrowDown') {
+        if (e.key === 'ArrowDown') {
             e.preventDefault()
             e.stopPropagation()
             if (!hasNext) return
@@ -163,7 +180,7 @@ const CartItem = memo(function CartItem({
             setTimeout(() => { skipPriceBlurRef.current = false }, 50)
             return
         }
-        if (e.ctrlKey && e.key === 'ArrowUp') {
+        if (e.key === 'ArrowUp') {
             e.preventDefault()
             e.stopPropagation()
             if (!hasPrev) return
@@ -171,18 +188,6 @@ const CartItem = memo(function CartItem({
             commitPrice()
             onFocusPrevRowPrice?.(index)
             setTimeout(() => { skipPriceBlurRef.current = false }, 50)
-            return
-        }
-        if (e.key === 'ArrowUp') {
-            e.preventDefault()
-            e.stopPropagation()
-            stepPrice(1)
-            return
-        }
-        if (e.key === 'ArrowDown') {
-            e.preventDefault()
-            e.stopPropagation()
-            stepPrice(-1)
             return
         }
         if (e.key === 'ArrowLeft') {
@@ -256,7 +261,7 @@ const CartItem = memo(function CartItem({
     }
 
     const handleQtyKeyDown = (e) => {
-        if (e.ctrlKey && e.key === 'ArrowDown') {
+        if (e.key === 'ArrowDown') {
             e.preventDefault()
             e.stopPropagation()
             if (!hasNext) return
@@ -266,7 +271,7 @@ const CartItem = memo(function CartItem({
             setTimeout(() => { skipQtyBlurRef.current = false }, 50)
             return
         }
-        if (e.ctrlKey && e.key === 'ArrowUp') {
+        if (e.key === 'ArrowUp') {
             e.preventDefault()
             e.stopPropagation()
             if (!hasPrev) return
@@ -307,10 +312,10 @@ const CartItem = memo(function CartItem({
     }
 
     const handleRowKeyDown = (e) => {
-        if (e.ctrlKey && e.key === 'ArrowDown') {
+        if (e.key === 'ArrowDown') {
             e.preventDefault()
             if (hasNext) onFocusNextRowPrice?.(index)
-        } else if (e.ctrlKey && e.key === 'ArrowUp') {
+        } else if (e.key === 'ArrowUp') {
             e.preventDefault()
             if (hasPrev) onFocusPrevRowPrice?.(index)
         }
@@ -335,24 +340,22 @@ const CartItem = memo(function CartItem({
                 {index + 1}
             </td>
 
-            {/* Name */}
-            <td className="px-2 py-0.5 max-w-[160px]">
-                <p className="text-sm font-bold text-[#1A2D23] truncate leading-tight" title={item.name}>{item.name}</p>
+            {/* Name & Unit */}
+            <td className="px-2 py-0.5 max-w-[200px]">
+                <div className="flex items-center gap-1 flex-wrap">
+                    <p className="text-sm font-bold text-[#1A2D23] truncate leading-tight" title={item.name}>{item.name}</p>
+                    {item.unit && (
+                        <span className="text-[9px] font-bold bg-[#D5E6DC] text-[#2E5A44] px-1 py-0 rounded-full leading-tight flex-shrink-0">
+                            {item.unit}
+                        </span>
+                    )}
+                </div>
                 {isBelowMin && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C0392B]">
                         <AlertTriangle className="w-3 h-3" />
                         أقل من {minPrice.toFixed(2)}
                     </span>
                 )}
-            </td>
-
-            {/* Unit */}
-            <td className="px-2 py-0.5 text-center">
-                {item.unit ? (
-                    <span className="text-[10px] font-bold bg-[#D5E6DC] text-[#2E5A44] px-1.5 py-0 rounded-full inline-block leading-tight">
-                        {item.unit}
-                    </span>
-                ) : <span className="text-[#9A978F] text-xs">-</span>}
             </td>
 
             {/* Price (editable + tier buttons + last customer price) */}

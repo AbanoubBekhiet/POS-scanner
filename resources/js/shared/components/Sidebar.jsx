@@ -24,6 +24,7 @@ import {
     Search,
     X,
     SlidersHorizontal,
+    Keyboard,
 } from 'lucide-react'
 
 const normalizeArabic = (str = '') =>
@@ -52,6 +53,7 @@ const navItems = [
     { name: 'تسوية المنتجات',   icon: SlidersHorizontal, href: '/product-adjustments' },
     { name: 'المنتجات المخفية',  icon: EyeOff,          href: '/hidden-products' },
     { name: 'الإعدادات',        icon: Settings,        href: '/settings' },
+    { name: 'اختصارات شاشة المبيعات', icon: Keyboard, href: '/shortcuts' },
 ]
 
 export default function Sidebar({ collapsed, onToggle }) {

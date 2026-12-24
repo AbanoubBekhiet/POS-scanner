@@ -5,8 +5,14 @@ import ConfirmDialog from '../../../shared/components/ConfirmDialog'
 import { PRICE_TIERS } from '../utils/pricing'
 import {
     Trash2, User, Search, X, ChevronDown, AlertCircle, CheckCircle,
-    CreditCard, Banknote, Printer, RefreshCw, Eye, EyeOff, Archive, AlertTriangle,
+    CreditCard, Banknote, Printer, RefreshCw, Eye, EyeOff, Archive, AlertTriangle, CalendarClock,
 } from 'lucide-react'
+
+function getNowLocalDateTime() {
+    const d = new Date()
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 const Cart = memo(function Cart({
     items,
@@ -26,6 +32,7 @@ const Cart = memo(function Cart({
     isSaving = false,
     edit_order = null,
     orderDate = '',
+    onOrderDateChange = null,
     defaultPaymentType = 'آجل',
     allowShowProfit = false,
     priceTier = 'wholesale',
@@ -277,6 +284,38 @@ const Cart = memo(function Cart({
                                     <span className="text-[10px] text-[#9A978F] font-bold whitespace-nowrap">ج.م</span>
                                 </div>
                             )}
+
+                            {/* Invoice Date/Time Override (same UX & placement as Web) */}
+                            {orderDate ? (
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                    <input
+                                        type="datetime-local"
+                                        value={orderDate}
+                                        onChange={(e) => onOrderDateChange?.(e.target.value)}
+                                        className="w-[140px] sm:w-[152px] px-1.5 py-0.5 rounded-lg border border-[#ADCBBB] bg-white text-[10px] font-semibold text-[#1A2D23] focus:outline-none focus:border-[#2E5A44]"
+                                        dir="ltr"
+                                        title="تاريخ ووقت الفاتورة"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => onOrderDateChange?.('')}
+                                        className="p-0.5 rounded-lg bg-[#EAE8E2] hover:bg-[#D6D4CE] text-[#5C5950] transition-colors cursor-pointer"
+                                        title="العودة للوقت الحالي التلقائي"
+                                    >
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => onOrderDateChange?.(getNowLocalDateTime())}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FAF9F6] border border-[#E2E0DA] hover:border-[#2E5A44] text-[10px] font-bold text-[#5C5950] hover:text-[#2E5A44] transition-colors cursor-pointer whitespace-nowrap flex-shrink-0"
+                                    title="تحديد تاريخ ووقت مخصص للفاتورة"
+                                >
+                                    <CalendarClock className="w-3 h-3 text-[#2E5A44]" />
+                                    <span>الوقت</span>
+                                </button>
+                            )}
                         </>
                     )}
 
@@ -457,7 +496,6 @@ const Cart = memo(function Cart({
                                 <tr>
                                     <th className="px-1 py-1 font-semibold text-center w-6">#</th>
                                     <th className="px-2 py-1 font-semibold text-right">اسم الصنف</th>
-                                    <th className="px-2 py-1 font-semibold text-center">الوحدة</th>
                                     <th className="px-2 py-1 font-semibold text-center">السعر</th>
                                     <th className="px-2 py-1 font-semibold text-center">الكمية</th>
                                     <th className="px-2 py-1 font-semibold text-left">إجمالي منتج</th>
