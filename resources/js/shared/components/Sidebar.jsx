@@ -23,6 +23,7 @@ import {
     Clock,
     Search,
     X,
+    SlidersHorizontal,
 } from 'lucide-react'
 
 const normalizeArabic = (str = '') =>
@@ -48,8 +49,9 @@ const navItems = [
     { name: 'الموظفين',         icon: UserCheck,       href: '/employees',   adminOnly: true },
     { name: 'المسؤولين الفرعيين', icon: ShieldCheck,   href: '/sub-admins',  adminOnly: true },
     { name: 'الإحصائيات',       icon: BarChart3,       href: '/statistics',  adminOnly: true },
-    { name: 'الإعدادات',        icon: Settings,        href: '/settings' },
+    { name: 'تسوية المنتجات',   icon: SlidersHorizontal, href: '/product-adjustments' },
     { name: 'المنتجات المخفية',  icon: EyeOff,          href: '/hidden-products' },
+    { name: 'الإعدادات',        icon: Settings,        href: '/settings' },
 ]
 
 export default function Sidebar({ collapsed, onToggle }) {

@@ -230,7 +230,23 @@ class StatisticsController extends Controller
             ->selectRaw('SUM(profit_delta) as a')
             ->value('a');
 
-        return $grossProfit - $returnedProfit + $adjustments;
+        $productAdjustmentsProfit = $this->productAdjustmentsInRange($from, $to);
+
+        return $grossProfit - $returnedProfit + $adjustments + $productAdjustmentsProfit;
+    }
+
+    private function productAdjustmentsInRange($from, $to): float
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('product_adjustments')) {
+            return 0.0;
+        }
+
+        return (float) DB::table('product_adjustments')
+            ->whereBetween('adjustment_date', [
+                \Carbon\Carbon::parse($from)->toDateString(),
+                \Carbon\Carbon::parse($to)->toDateString(),
+            ])
+            ->sum('profit_impact');
     }
 
     private function returnsInRange($from, $to): float

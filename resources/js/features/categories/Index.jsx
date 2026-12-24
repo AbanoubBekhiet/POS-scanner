@@ -162,9 +162,11 @@ export default function CategoriesIndex({ categories, filters }) {
                                             className="w-14 h-14 rounded-xl object-cover border border-[#EAE8E2]"
                                         />
                                     ) : (
-                                        <div className="w-14 h-14 rounded-xl bg-[#FAF9F6] border border-[#EAE8E2] flex items-center justify-center text-2xl text-[#9A978F]">
-                                            <ImageIcon className="w-6 h-6" />
-                                        </div>
+                                        <img
+                                            src="/images/brand-logo.jpg"
+                                            alt={cat.name}
+                                            className="w-14 h-14 rounded-xl object-contain bg-white border border-[#EAE8E2] flex-shrink-0"
+                                        />
                                     )}
                                     <div>
                                         <h4 className="text-sm font-bold text-[#1A2D23]">{cat.name}</h4>

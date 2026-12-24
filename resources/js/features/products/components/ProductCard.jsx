@@ -20,12 +20,11 @@ export default function ProductCard({ product, onAddToCart, onEdit, onDelete }) 
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                     ) : (
-                        <div
-                            className="w-20 h-20 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform duration-500"
-                            style={{ backgroundColor: '#EEF4F1' }}
-                        >
-                            <span className="text-3xl">📦</span>
-                        </div>
+                        <img
+                            src="/images/brand-logo.jpg"
+                            alt={product.name}
+                            className="w-full h-full object-contain p-4 bg-white group-hover:scale-105 transition-transform duration-500"
+                        />
                     )}
                 </div>
 

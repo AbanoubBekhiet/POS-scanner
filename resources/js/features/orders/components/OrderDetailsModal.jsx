@@ -112,18 +112,11 @@ export default function OrderDetailsModal({ order, onClose, onDiscount, onReturn
                             </div>
                         </div>
                         <div className="flex flex-col items-end text-right">
-                            {appSettings?.receipt_logo_url ? (
-                                <img
-                                    src={appSettings.receipt_logo_url}
-                                    alt="logo"
-                                    className="max-h-16 max-w-[120px] object-contain mb-2"
-                                />
-                            ) : (
-                                <div className="w-14 h-14 rounded-full flex items-center justify-center text-white font-black text-xl mb-2 shadow"
-                                    style={{ background: 'linear-gradient(135deg, #559476, #2E5A44)' }}>
-                                    {(appSettings?.receipt_name || 'م').charAt(0).toUpperCase()}
-                                </div>
-                            )}
+                            <img
+                                src={appSettings?.receipt_logo_url || '/images/brand-logo.jpg'}
+                                alt="logo"
+                                className="max-h-16 max-w-[120px] object-contain mb-2"
+                            />
                             {(appSettings?.phone1 || appSettings?.phone2) && (
                                 <div className="text-xs text-[#333] font-bold text-right leading-relaxed whitespace-pre-line">
                                     📞 {[appSettings.phone1, appSettings.phone2].filter(Boolean).join('\n📞 ')}
@@ -390,14 +383,11 @@ export function buildPrintHTML(order, appSettings = {}) {
 
     // Prefer base64 logo if available to avoid external HTTP requests during printing
     const baseUrl = window.location.origin;
-    let printLogoUrl = receipt_logo_base64 || receipt_logo_url;
+    let printLogoUrl = receipt_logo_base64 || receipt_logo_url || '/images/brand-logo.jpg';
     if (printLogoUrl && !printLogoUrl.startsWith('http') && !printLogoUrl.startsWith('data:')) {
         printLogoUrl = baseUrl + (printLogoUrl.startsWith('/') ? '' : '/') + printLogoUrl;
     }
-    const fallbackChar = (receipt_name || 'م').charAt(0).toUpperCase();
-    const logoHtml = printLogoUrl
-        ? `<img src="${printLogoUrl}" alt="logo" />`
-        : `<div style="width: 75px; height: 75px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 900; font-size: 32px; background-color: #2E5A44; margin-bottom: 4px; border: 1px solid #111; -webkit-print-color-adjust: exact; print-color-adjust: exact;">${fallbackChar}</div>`;
+    const logoHtml = `<img src="${printLogoUrl}" alt="logo" />`;
 
     const rows = activeProducts.map((p, idx) => {
         const qty = p.netQty;

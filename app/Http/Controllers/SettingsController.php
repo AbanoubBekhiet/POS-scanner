@@ -34,14 +34,14 @@ class SettingsController extends Controller
             $mime = $disk->mimeType($receiptLogoVal);
             $content = $disk->get($receiptLogoVal);
             $receiptLogoBase64 = 'data:' . $mime . ';base64,' . base64_encode($content);
-        } elseif (file_exists(public_path('images/receipt-logo.png'))) {
-            // Default permanent static logo
-            $staticPath = public_path('images/receipt-logo.png');
+        } elseif (file_exists(public_path('images/brand-logo.jpg'))) {
+            // Default permanent static logo (Abu El-Dahab Tech)
+            $staticPath = public_path('images/brand-logo.jpg');
             $version = filemtime($staticPath);
-            $mime = mime_content_type($staticPath) ?: 'image/png';
+            $mime = mime_content_type($staticPath) ?: 'image/jpeg';
             $content = file_get_contents($staticPath);
             $receiptLogoBase64 = 'data:' . $mime . ';base64,' . base64_encode($content);
-            $receiptLogoUrl = '/images/receipt-logo.png?v=' . $version;
+            $receiptLogoUrl = '/images/brand-logo.jpg?v=' . $version;
             $isStaticLogo = true;
         }
 

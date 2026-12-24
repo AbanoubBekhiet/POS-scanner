@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoriesController;
 use App\Http\Controllers\UnitsController;
 use App\Http\Controllers\ProductsController;
+use App\Http\Controllers\ProductAdjustmentsController;
 use App\Http\Controllers\CustomersController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\OrdersController;
@@ -61,6 +62,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/print-receipt', [posController::class, 'printReceipt'])->name('print-receipt');
 
     Route::get('/products', [ProductsController::class, 'index'])->name('products');
+    Route::get('/product-adjustments', [ProductAdjustmentsController::class, 'index'])->name('product-adjustments');
+    Route::get('/product-adjustments/products', [ProductAdjustmentsController::class, 'products'])->name('product-adjustments.products');
+    Route::post('/product-adjustments', [ProductAdjustmentsController::class, 'store'])->name('product-adjustments.store');
+    Route::delete('/product-adjustments/{id}', [ProductAdjustmentsController::class, 'destroy'])->name('product-adjustments.destroy');
     Route::get('/hidden-products', [ProductsController::class, 'hiddenIndex'])->name('products.hidden');
     Route::patch('/products/{product}/toggle-hidden', [ProductsController::class, 'toggleHidden'])->name('products.toggle-hidden');
     Route::get('/products/generate-barcode', [ProductsController::class, 'generateBarcode'])->name('products.generate-barcode');
@@ -187,9 +192,9 @@ Route::get('/settings-logo', function () {
         }
     }
 
-    if (file_exists(public_path('images/receipt-logo.png'))) {
-        $file = file_get_contents(public_path('images/receipt-logo.png'));
-        $mime = mime_content_type(public_path('images/receipt-logo.png')) ?: 'image/png';
+    if (file_exists(public_path('images/brand-logo.jpg'))) {
+        $file = file_get_contents(public_path('images/brand-logo.jpg'));
+        $mime = mime_content_type(public_path('images/brand-logo.jpg')) ?: 'image/jpeg';
         return response($file, 200)
             ->header('Content-Type', $mime)
             ->header('Cache-Control', 'no-cache, private, must-revalidate');

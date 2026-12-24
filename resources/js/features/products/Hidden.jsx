@@ -244,9 +244,11 @@ export default function HiddenProductsIndex({
                                                     className="w-7 h-7 rounded-lg object-cover border border-[#EAE8E2]"
                                                 />
                                             ) : (
-                                                <div className="w-7 h-7 rounded-lg bg-[#EEF4F1] flex items-center justify-center flex-shrink-0">
-                                                    <ImageIcon className="w-3.5 h-3.5 text-[#2E5A44]" />
-                                                </div>
+                                                <img
+                                                    src="/images/brand-logo.jpg"
+                                                    alt={product.name}
+                                                    className="w-7 h-7 rounded-lg object-contain bg-white border border-[#EAE8E2] flex-shrink-0"
+                                                />
                                             )}
                                             <span className="text-xs sm:text-sm font-semibold text-[#1A2D23]">{product.name}</span>
                                         </div>

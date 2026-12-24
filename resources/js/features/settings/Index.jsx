@@ -119,7 +119,7 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
 
     const restoreDefaultLogo = () => {
         setLogoFile(null)
-        setLogoPreview('/images/receipt-logo.png')
+        setLogoPreview('/images/brand-logo.jpg')
         setLogoRemoved(false)
         if (fileRef.current) fileRef.current.value = ''
     }
@@ -147,7 +147,7 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
             pos_shifts_enabled: posShiftsEnabled ? '1' : '0',
             receipt_logo: logoFile,
             remove_logo: logoRemoved && !logoFile ? '1' : '0',
-            reset_default_logo: (logoPreview === '/images/receipt-logo.png' && !logoFile) ? '1' : '0',
+            reset_default_logo: (logoPreview === '/images/brand-logo.jpg' && !logoFile) ? '1' : '0',
         }, {
             forceFormData: true,
             preserveScroll: true,
@@ -394,7 +394,7 @@ export default function SettingsIndex({ settings = {}, customers = [], printers:
                                 <label className="block text-sm font-bold" style={{ color: '#1A2D23' }}>
                                     شعار المحل
                                 </label>
-                                {settings?.is_static_logo && logoPreview === '/images/receipt-logo.png' && (
+                                {settings?.is_static_logo && logoPreview === '/images/brand-logo.jpg' && (
                                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: '#EEF4F1', color: '#2E5A44' }}>
                                         شعار افتراضي
                                     </span>
