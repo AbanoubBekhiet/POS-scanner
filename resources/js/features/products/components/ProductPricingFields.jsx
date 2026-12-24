@@ -7,8 +7,7 @@ export default function ProductPricingFields({ data, setData, errors }) {
         ? parseFloat(data.min_price)
         : null
 
-    const inputClass = 'w-full px-3.5 py-2 rounded-xl text-sm transition-all focus:outline-none text-right font-medium'
-    const baseStyle = { backgroundColor: '#F4F3EF', border: '1px solid #E2E0DA', color: '#1A2D23' }
+    const inputClass = 'w-full px-2.5 py-1.5 rounded-xl text-sm transition-all focus:outline-none text-right font-medium'
 
     const handleWholesaleChange = (val) => {
         setData((prev) => ({
@@ -19,11 +18,12 @@ export default function ProductPricingFields({ data, setData, errors }) {
     }
 
     return (
-        <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="p-3 rounded-2xl border border-[#EAE8E2] bg-[#FAF9F6] space-y-2">
+            <h4 className="text-xs font-bold text-[#1A2D23]">أسعار المنتج</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: '#5C5950' }}>
-                        سعر الجملة (الافتراضي) *
+                    <label className="block text-[11px] font-bold mb-1 text-[#2E5A44] whitespace-nowrap">
+                        سعر الجملة *
                     </label>
                     <input
                         type="number"
@@ -32,8 +32,7 @@ export default function ProductPricingFields({ data, setData, errors }) {
                         placeholder="0.00"
                         value={data.wholesale_price !== '' ? data.wholesale_price : data.price}
                         onChange={(e) => handleWholesaleChange(e.target.value)}
-                        className={inputClass}
-                        style={{ ...baseStyle, borderColor: '#ADCBBB' }}
+                        className={`${inputClass} font-bold bg-white border border-[#ADCBBB] text-[#1A2D23]`}
                         required
                     />
                     {(errors.wholesale_price || errors.price) && (
@@ -42,35 +41,33 @@ export default function ProductPricingFields({ data, setData, errors }) {
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: '#5C5950' }}>
-                        سعر التجزئة <span className="text-[10px] font-normal text-[#9A978F]">(اختياري)</span>
+                    <label className="block text-[11px] font-bold mb-1 text-[#1D4ED8] whitespace-nowrap">
+                        سعر التجزئة
                     </label>
                     <input
                         type="number"
                         step="0.01"
                         min="0"
-                        placeholder="0.00"
+                        placeholder="اختياري"
                         value={data.retail_price}
                         onChange={(e) => setData('retail_price', e.target.value)}
-                        className={inputClass}
-                        style={baseStyle}
+                        className={`${inputClass} bg-[#EFF6FF]/40 border border-[#BFDBFE] text-[#1A2D23]`}
                     />
                     {errors.retail_price && <p className="text-xs text-[#C0392B] mt-1">{errors.retail_price}</p>}
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: '#5C5950' }}>
-                        سعر جملة الجملة <span className="text-[10px] font-normal text-[#9A978F]">(اختياري)</span>
+                    <label className="block text-[11px] font-bold mb-1 text-[#6B21A8] whitespace-nowrap">
+                        جملة الجملة
                     </label>
                     <input
                         type="number"
                         step="0.01"
                         min="0"
-                        placeholder="0.00"
+                        placeholder="اختياري"
                         value={data.super_wholesale_price}
                         onChange={(e) => setData('super_wholesale_price', e.target.value)}
-                        className={inputClass}
-                        style={baseStyle}
+                        className={`${inputClass} bg-[#F3E8FF]/40 border border-[#E9D5FF] text-[#1A2D23]`}
                     />
                     {errors.super_wholesale_price && (
                         <p className="text-xs text-[#C0392B] mt-1">{errors.super_wholesale_price}</p>
@@ -78,24 +75,23 @@ export default function ProductPricingFields({ data, setData, errors }) {
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: '#5C5950' }}>
-                        أقل سعر بيع (حد أدنى) <span className="text-[10px] font-normal text-[#9A978F]">(اختياري)</span>
+                    <label className="block text-[11px] font-bold mb-1 text-[#C0392B] whitespace-nowrap">
+                        الحد الأدنى
                     </label>
                     <input
                         type="number"
                         step="0.01"
                         min="0"
-                        placeholder="0.00"
+                        placeholder="غير محدد"
                         value={data.min_price}
                         onChange={(e) => setData('min_price', e.target.value)}
-                        className={inputClass}
-                        style={{ ...baseStyle, borderColor: '#F5C2C0' }}
+                        className={`${inputClass} bg-white border border-[#F5C2C0] text-[#1A2D23]`}
                     />
                     {errors.min_price && <p className="text-xs text-[#C0392B] mt-1">{errors.min_price}</p>}
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: '#5C5950' }}>
+                    <label className="block text-[11px] font-semibold mb-1 text-[#5C5950] whitespace-nowrap">
                         سعر التكلفة
                     </label>
                     <input
@@ -105,8 +101,7 @@ export default function ProductPricingFields({ data, setData, errors }) {
                         placeholder="0.00"
                         value={data.cost_price}
                         onChange={(e) => setData('cost_price', e.target.value)}
-                        className={inputClass}
-                        style={{ ...baseStyle, borderColor: '#FDE68A' }}
+                        className={`${inputClass} bg-white border border-[#FDE68A] text-[#1A2D23]`}
                     />
                     {errors.cost_price && <p className="text-xs text-[#C0392B] mt-1">{errors.cost_price}</p>}
                 </div>
